@@ -21,6 +21,7 @@ export const DEPTH = {
   shadow: 1,
   buildings: 2,
   wallDecor: 3,
+  marker: 4,
   ySort: 10,
-  debug: 10_000,
+  labels: 5_000,
 } as const;

@@ -1,96 +1,79 @@
 import Phaser from 'phaser';
-import { P } from '../art/palette';
-import { TILESET_KEY, TILESET_MARGIN, TILESET_SPACING, tileIndex } from '../art/tilesetGenerator';
-import { CAMERA_NUDGE, DEPTH, EXPLORE_ZOOM, TILE_SIZE, WORLD_HEIGHT, WORLD_WIDTH } from '../constants';
-import {
-  BUILDINGS, PLAYER_SPAWN, PROPS, PROP_SPECS, TABLETOP, VALLEY_MAP, WALL_DECOR, solidTerrainRects,
-} from '../map/valleyMapData';
+import type { AvatarGender, ZoneId } from '../../types/startup';
+import { PATH_MARKER_KEY } from '../art/uiGenerator';
+import { DEPTH, EXPLORE_ZOOM, TILE_SIZE, WORLD_HEIGHT, WORLD_WIDTH } from '../constants';
+import { FounderNpc } from '../entities/FounderNpc';
+import { Player, facingAlong } from '../entities/Player';
+import { gameEvents } from '../events';
+import { DIRECTIONS, findPath, findPathNear, type Tile } from '../map/pathfinder';
+import { PLAYER_SPAWN, PROPS, PROP_SPECS, isWalkable, solidTerrainRects, zoneAt } from '../map/valleyMapData';
+import { fitWorldCamera, renderValley } from '../map/valleyRenderer';
+import { getStartups } from './BootScene';
+import type { HudData } from './HudScene';
 
-/** Height of a table top above the bottom of its tile. */
-const TABLETOP_LIFT = 8;
-const PAN_SPEED = 320;
+/** Share of the remaining distance the camera covers per 60 Hz frame. */
+const CAMERA_LERP = 0.12;
 
-type PanKeys = Record<'up' | 'down' | 'left' | 'right' | 'w' | 'a' | 's' | 'd', Phaser.Input.Keyboard.Key>;
+export interface WorldData {
+  avatar?: AvatarGender;
+}
 
 export class WorldScene extends Phaser.Scene {
   /** Everything the player cannot walk through. */
   private solids!: Phaser.Physics.Arcade.StaticGroup;
-  private collisionView?: Phaser.GameObjects.Graphics;
-  private panKeys?: PanKeys;
+  private player!: Player;
+  private founders: FounderNpc[] = [];
+  private pathMarker!: Phaser.GameObjects.Image;
+  private zoneId!: ZoneId;
+  /** Founder whose prompt is showing. */
+  private nearby: FounderNpc | null = null;
+  /** Founder who turned to face the player, until the player walks off. */
+  private talkingTo: FounderNpc | null = null;
+  private readonly visited = new Set<string>();
+  /** Where the camera looks, before snapping to whole screen pixels. */
+  private readonly focus = new Phaser.Math.Vector2();
 
   constructor() {
     super('WorldScene');
   }
 
-  create(): void {
-    this.collisionView = undefined;
+  create({ avatar = 'male' }: WorldData): void {
+    this.nearby = null;
+    this.talkingTo = null;
+    this.visited.clear();
     this.solids = this.physics.add.staticGroup();
     this.physics.world.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
-    this.createTileLayers();
-    this.createBuildingShadows();
-    this.createTerrainBodies();
-    this.createProps();
+    renderValley(this);
+    this.createMapBodies();
+    this.founders = getStartups(this).map((profile) => new FounderNpc(this, profile, this.solids));
+    this.pathMarker = this.add.image(0, 0, PATH_MARKER_KEY).setOrigin(0).setDepth(DEPTH.marker).setVisible(false);
+    this.player = new Player(this, PLAYER_SPAWN, avatar);
+    this.physics.add.collider(this.player, this.solids);
+
     this.setUpCamera();
-    this.setUpPreviewControls();
+    this.setUpInput();
+    const zone = zoneAt(this.player.x, this.player.y);
+    this.zoneId = zone.id;
+    const hud: HudData = { zoneName: zone.name, visited: 0, total: this.founders.length };
+    this.scene.launch('HudScene', hud);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scene.stop('HudScene'));
   }
 
   override update(_time: number, delta: number): void {
-    this.panCamera(delta);
+    this.player.move(delta);
+    this.pathMarker.setVisible(this.player.isFollowingPath);
+    this.trackZone();
+    this.trackNearby();
   }
 
-  private createTileLayers(): void {
-    const { ground, buildings } = VALLEY_MAP;
-    const layers = [
-      { depth: DEPTH.ground, data: ground.map((row) => row.map(tileIndex)) },
-      { depth: DEPTH.buildings, data: buildings.map((row) => row.map((tile) => (tile ? tileIndex(tile) : -1))) },
-    ];
-    for (const { depth, data } of layers) {
-      const map = this.make.tilemap({ data, tileWidth: TILE_SIZE, tileHeight: TILE_SIZE });
-      const tileset = map.addTilesetImage(
-        TILESET_KEY, TILESET_KEY, TILE_SIZE, TILE_SIZE, TILESET_MARGIN, TILESET_SPACING,
-      );
-      if (!tileset) throw new Error(`Tileset texture "${TILESET_KEY}" is missing`);
-      map.createLayer(0, tileset)?.setDepth(depth);
-    }
-  }
-
-  /** Soft shadows cast down and to the right by the afternoon sun. */
-  private createBuildingShadows(): void {
-    const shadows = this.add.graphics().setDepth(DEPTH.shadow);
-    shadows.fillStyle(Phaser.Display.Color.HexStringToColor(P.outline).color, 0.22);
-    for (const { x, y, w, h } of BUILDINGS) {
-      const right = (x + w) * TILE_SIZE;
-      const bottom = (y + h) * TILE_SIZE;
-      shadows.fillRect(x * TILE_SIZE + 4, bottom, w * TILE_SIZE, 5);
-      shadows.fillRect(right, (y + 1) * TILE_SIZE, 4, (h - 1) * TILE_SIZE);
-    }
-  }
-
-  private createTerrainBodies(): void {
+  private createMapBodies(): void {
     for (const { x, y, w, h } of solidTerrainRects()) {
       this.addSolid(x * TILE_SIZE, y * TILE_SIZE, w * TILE_SIZE, h * TILE_SIZE);
     }
-  }
-
-  private createProps(): void {
     for (const { key, x, y } of PROPS) {
-      const { cols, rows, body } = PROP_SPECS[key];
-      const groundLine = (y + rows) * TILE_SIZE;
-      this.add.image((x + cols / 2) * TILE_SIZE, groundLine, key)
-        .setOrigin(0.5, 1)
-        .setDepth(DEPTH.ySort + groundLine);
-      const [bx, by, bw, bh] = body;
+      const [bx, by, bw, bh] = PROP_SPECS[key].body;
       this.addSolid(x * TILE_SIZE + bx, y * TILE_SIZE + by, bw, bh);
-    }
-    for (const { key, x, y } of TABLETOP) {
-      const groundLine = (y + 1) * TILE_SIZE;
-      this.add.image((x + 0.5) * TILE_SIZE, groundLine - TABLETOP_LIFT, key)
-        .setOrigin(0.5, 1)
-        .setDepth(DEPTH.ySort + groundLine + 0.5);
-    }
-    for (const { key, x, y } of WALL_DECOR) {
-      this.add.image(x, y, key).setOrigin(0).setDepth(DEPTH.wallDecor);
     }
   }
 
@@ -99,60 +82,163 @@ export class WorldScene extends Phaser.Scene {
     this.solids.add(this.add.zone(x + w / 2, y + h / 2, w, h));
   }
 
+  // ---- Camera
+
   private setUpCamera(): void {
-    const camera = this.cameras.main;
-    camera.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+    // Rounding to whole world pixels would make the camera move in visible steps.
+    this.cameras.main.setRoundPixels(false);
     const fit = (): void => {
-      // On very large windows, zoom in just enough that the map still fills them.
-      camera.setZoom(Math.max(EXPLORE_ZOOM, this.scale.width / WORLD_WIDTH, this.scale.height / WORLD_HEIGHT));
-      camera.setOrigin(0.5 + CAMERA_NUDGE / this.scale.width, 0.5 + CAMERA_NUDGE / this.scale.height);
+      fitWorldCamera(this, EXPLORE_ZOOM);
+      for (const founder of this.founders) founder.setLabelZoom(this.cameras.main.zoom);
+      this.focusCamera();
     };
+    const target = new Phaser.Math.Vector2();
+    const follow = (_time: number, delta: number): void => {
+      // Same easing at any frame rate.
+      const share = 1 - (1 - CAMERA_LERP) ** ((delta * 60) / 1000);
+      this.focus.lerp(target.set(this.player.x, this.player.y), share);
+      this.focusCamera();
+    };
+    this.focus.set(this.player.x, this.player.y);
     fit();
-    camera.centerOn((PLAYER_SPAWN.x + 0.5) * TILE_SIZE, (PLAYER_SPAWN.y + 0.5) * TILE_SIZE);
+    // After physics has moved the sprite for this frame.
+    this.events.on(Phaser.Scenes.Events.POST_UPDATE, follow);
     this.scale.on(Phaser.Scale.Events.RESIZE, fit);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off(Phaser.Scale.Events.RESIZE, fit));
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.events.off(Phaser.Scenes.Events.POST_UPDATE, follow);
+      this.scale.off(Phaser.Scale.Events.RESIZE, fit);
+    });
   }
 
-  // ---- Temporary M1 preview: replaced by the player and camera follow in M2.
-
-  private setUpPreviewControls(): void {
-    const keyboard = this.input.keyboard;
-    if (!keyboard) return;
-    this.panKeys = keyboard.addKeys({
-      up: 'UP', down: 'DOWN', left: 'LEFT', right: 'RIGHT', w: 'W', a: 'A', s: 'S', d: 'D',
-    }) as PanKeys;
-    keyboard.on('keydown-C', () => this.toggleCollisionView());
-  }
-
-  private panCamera(delta: number): void {
-    const keys = this.panKeys;
-    if (!keys) return;
+  /** Centre on the focus point, held inside the map and on a whole screen pixel so art never shimmers. */
+  private focusCamera(): void {
     const camera = this.cameras.main;
-    const dx = Number(keys.right.isDown || keys.d.isDown) - Number(keys.left.isDown || keys.a.isDown);
-    const dy = Number(keys.down.isDown || keys.s.isDown) - Number(keys.up.isDown || keys.w.isDown);
-    if (dx === 0 && dy === 0) return;
-    const step = (PAN_SPEED * delta) / 1000;
-    // Clamp here too: scroll itself is not limited by the camera bounds, so
-    // holding a key at the edge would otherwise build up hidden distance.
-    camera.setScroll(
-      camera.clampX(camera.scrollX + dx * step),
-      camera.clampY(camera.scrollY + dy * step),
-    );
+    const halfWidth = camera.width / 2;
+    const halfHeight = camera.height / 2;
+    const scrollX = camera.clampX(this.focus.x - halfWidth);
+    const scrollY = camera.clampY(this.focus.y - halfHeight);
+    // Ease from the edge of the map, not from out of bounds.
+    this.focus.set(scrollX + halfWidth, scrollY + halfHeight);
+    const snap = (value: number): number => Math.round(value * camera.zoom) / camera.zoom;
+    camera.setScroll(snap(scrollX), snap(scrollY));
   }
 
-  /** Outline every live physics body, and the world bounds, in magenta. */
-  private toggleCollisionView(): void {
-    if (this.collisionView) {
-      this.collisionView.setVisible(!this.collisionView.visible);
-      return;
+  // ---- Input
+
+  private setUpInput(): void {
+    this.input.on(
+      Phaser.Input.Events.POINTER_DOWN,
+      (pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
+        if (!pointer.leftButtonDown()) return;
+        const founder = over.map((target) => target.getData('founder') as FounderNpc | undefined).find(Boolean);
+        if (founder) this.walkToFounder(founder);
+        else this.walkToPoint(this.cameras.main.getWorldPoint(pointer.x, pointer.y));
+      },
+    );
+    const { keyboard } = this.input;
+    if (!keyboard) return;
+    keyboard.addCapture('SPACE');
+    for (const key of ['E', 'SPACE']) {
+      keyboard.on(`keydown-${key}`, (event: KeyboardEvent) => {
+        if (!event.repeat && this.nearby) this.talkTo(this.nearby);
+      });
     }
-    const view = this.add.graphics().setDepth(DEPTH.debug);
-    view.fillStyle(0xff00ff, 0.3).lineStyle(1, 0xff00ff, 1);
-    for (const { x, y, width, height } of this.physics.world.staticBodies.entries) {
-      view.fillRect(x, y, width, height).strokeRect(x, y, width, height);
+  }
+
+  /** Like the map's own check, but founders block their tiles too. */
+  private readonly canWalk = (x: number, y: number): boolean =>
+    isWalkable(x, y) && !this.founders.some(({ tile }) => tile.x === x && tile.y === y);
+
+  /**
+   * Tile to route from. Props rarely fill their tiles, so the player can stand
+   * on a blocked one; then it is the closest free tile with a clear way in.
+   */
+  private pathStart(): Tile {
+    const { tile, body } = this.player;
+    if (this.canWalk(tile.x, tile.y)) return tile;
+    const options = [-1, 0, 1]
+      .flatMap((dy) => [-1, 0, 1].map((dx) => ({ x: tile.x + dx, y: tile.y + dy })))
+      .filter(({ x, y }) => this.canWalk(x, y))
+      .map((option) => {
+        const dx = (option.x + 0.5) * TILE_SIZE - body.center.x;
+        const dy = (option.y + 0.5) * TILE_SIZE - body.center.y;
+        // Everything the body could pass over on the way, less a hair so that touching is fine.
+        const blocked = this.physics.overlapRect(
+          body.x + Math.min(dx, 0) + 0.1, body.y + Math.min(dy, 0) + 0.1,
+          body.width + Math.abs(dx) - 0.2, body.height + Math.abs(dy) - 0.2, false, true,
+        ).length > 0;
+        return { option, blocked, distance: Math.hypot(dx, dy) };
+      })
+      .sort((a, b) => Number(a.blocked) - Number(b.blocked) || a.distance - b.distance);
+    return options[0]?.option ?? tile;
+  }
+
+  private walkToPoint({ x, y }: Phaser.Math.Vector2): void {
+    const goal = { x: Math.floor(x / TILE_SIZE), y: Math.floor(y / TILE_SIZE) };
+    const path = findPathNear(this.pathStart(), goal, this.canWalk);
+    if (path) this.startPath(path);
+  }
+
+  /** Stand to the left or right if possible: from below, the player would cover the founder. */
+  private walkToFounder(founder: FounderNpc): void {
+    const start = this.pathStart();
+    const beside = DIRECTIONS.map(({ x, y }) => ({ x: founder.tile.x + x, y: founder.tile.y + y }));
+    const alreadyThere = beside.filter(({ x, y }) => x === start.x && y === start.y);
+    const sides = beside.filter(({ y }) => y === founder.tile.y);
+    const path = findPath(start, alreadyThere, this.canWalk)
+      ?? findPath(start, sides, this.canWalk)
+      ?? findPath(start, beside, this.canWalk);
+    if (path) this.startPath(path, () => this.talkTo(founder));
+  }
+
+  private startPath(path: Tile[], onArrive?: () => void): void {
+    const end = path[path.length - 1]!;
+    this.pathMarker.setPosition(end.x * TILE_SIZE, end.y * TILE_SIZE);
+    this.player.followPath(path, onArrive);
+  }
+
+  // ---- Zones and founders
+
+  private trackZone(): void {
+    const { x, y } = this.player.body.center;
+    const { id, name } = zoneAt(x, y);
+    if (id === this.zoneId) return;
+    this.zoneId = id;
+    gameEvents.emit('zone:changed', { id, name });
+  }
+
+  /** Show the prompt on the closest founder within reach only. */
+  private trackNearby(): void {
+    const { x, y } = this.player;
+    const [nearest = null] = this.founders
+      .filter((founder) => founder.isInReach(x, y))
+      .sort((a, b) => a.distanceTo(x, y) - b.distanceTo(x, y));
+    if (nearest !== this.nearby) {
+      this.nearby?.setPromptVisible(false);
+      nearest?.setPromptVisible(true);
+      this.nearby = nearest;
     }
-    const { x, y, width, height } = this.physics.world.bounds;
-    view.lineStyle(3, 0xffff00, 1).strokeRect(x, y, width, height);
-    this.collisionView = view;
+    if (this.talkingTo && !this.talkingTo.isInReach(x, y)) {
+      this.talkingTo.lookAhead();
+      this.talkingTo = null;
+    }
+  }
+
+  /** Turn to each other and announce the conversation. M3 adds the zoom and the panel. */
+  private talkTo(founder: FounderNpc): void {
+    const { player } = this;
+    player.cancelPath();
+    player.face(facingAlong(founder.x - player.x, founder.y - player.y));
+    founder.facePoint(player.x, player.y);
+    if (this.talkingTo !== founder) this.talkingTo?.lookAhead();
+    this.talkingTo = founder;
+
+    const startupId = founder.profile.id;
+    if (!this.visited.has(startupId)) {
+      this.visited.add(startupId);
+      founder.markVisited();
+      gameEvents.emit('founder:visited', { startupId, visited: this.visited.size, total: this.founders.length });
+    }
+    gameEvents.emit('conversation:open', { startupId });
   }
 }

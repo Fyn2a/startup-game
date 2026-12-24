@@ -223,7 +223,7 @@ const on = (key: DecorKey, ...tiles: ReadonlyArray<readonly [number, number]>): 
   tiles.map(([x, y]) => ({ key, x, y }));
 
 /**
- * Founders arrive in M2 on tiles (10,10) (8,29) (26,29) (43,27) (40,13) (48,13)
+ * Founders (startups.json) stand on tiles (10,10) (8,29) (26,29) (43,27) (40,13) (48,13)
  * and (55,13). Keep those tiles, and at least one neighbour of each, clear.
  */
 export const PROPS: readonly PropPlacement[] = [
