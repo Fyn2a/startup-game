@@ -1,7 +1,9 @@
 import Phaser from 'phaser';
 import type { AvatarGender, ZoneId } from '../../types/startup';
+import { P } from '../art/palette';
+import { CHAR_HEIGHT } from '../art/spriteGenerator';
 import { PATH_MARKER_KEY } from '../art/uiGenerator';
-import { DEPTH, EXPLORE_ZOOM, TILE_SIZE, WORLD_HEIGHT, WORLD_WIDTH } from '../constants';
+import { CONVERSATION_ZOOM, DEPTH, EXPLORE_ZOOM, TILE_SIZE, WORLD_HEIGHT, WORLD_WIDTH } from '../constants';
 import { FounderNpc } from '../entities/FounderNpc';
 import { Player, facingAlong } from '../entities/Player';
 import { gameEvents } from '../events';
@@ -13,6 +15,34 @@ import type { HudData } from './HudScene';
 
 /** Share of the remaining distance the camera covers per 60 Hz frame. */
 const CAMERA_LERP = 0.12;
+const ZOOM_IN_MS = 450;
+const ZOOM_OUT_MS = 400;
+const DIM_ALPHA = 0.58;
+/** Where the speakers stand during a conversation, as a share of the screen width. */
+const SPEAKERS_SCREEN_X = 0.22;
+
+type Phase = 'EXPLORING' | 'ZOOMING_IN' | 'CONVERSING' | 'ZOOMING_OUT';
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+/** The world point in the middle of the screen, and the zoom. */
+interface CameraView extends Point {
+  zoom: number;
+}
+
+/** Move between views so that the anchor glides across the screen in a straight line. */
+function blendViews(from: CameraView, to: CameraView, anchor: Point, progress: number): CameraView {
+  const zoom = Phaser.Math.Linear(from.zoom, to.zoom, progress);
+  const along = (axis: 'x' | 'y'): number => {
+    const start = (anchor[axis] - from[axis]) * from.zoom;
+    const end = (anchor[axis] - to[axis]) * to.zoom;
+    return anchor[axis] - Phaser.Math.Linear(start, end, progress) / zoom;
+  };
+  return { x: along('x'), y: along('y'), zoom };
+}
 
 export interface WorldData {
   avatar?: AvatarGender;
@@ -27,17 +57,24 @@ export class WorldScene extends Phaser.Scene {
   private zoneId!: ZoneId;
   /** Founder whose prompt is showing. */
   private nearby: FounderNpc | null = null;
-  /** Founder who turned to face the player, until the player walks off. */
+  /** Founder last spoken to, who keeps facing the player until the player walks off. */
   private talkingTo: FounderNpc | null = null;
   private readonly visited = new Set<string>();
+  private phase: Phase = 'EXPLORING';
+  private dim!: Phaser.GameObjects.Rectangle;
   /** Where the camera looks, before snapping to whole screen pixels. */
-  private readonly focus = new Phaser.Math.Vector2();
+  private view: CameraView = { x: 0, y: 0, zoom: EXPLORE_ZOOM };
+  private exploreZoom = EXPLORE_ZOOM;
+  /** View the current zoom started from, and how far along it is, already eased. */
+  private zoomFrom = this.view;
+  private zoomProgress = 0;
 
   constructor() {
     super('WorldScene');
   }
 
   create({ avatar = 'male' }: WorldData): void {
+    this.phase = 'EXPLORING';
     this.nearby = null;
     this.talkingTo = null;
     this.visited.clear();
@@ -50,6 +87,11 @@ export class WorldScene extends Phaser.Scene {
     this.pathMarker = this.add.image(0, 0, PATH_MARKER_KEY).setOrigin(0).setDepth(DEPTH.marker).setVisible(false);
     this.player = new Player(this, PLAYER_SPAWN, avatar);
     this.physics.add.collider(this.player, this.solids);
+    // Reaches well past the map, because conversations at its edge can see beyond.
+    this.dim = this.add.rectangle(
+      WORLD_WIDTH / 2, WORLD_HEIGHT / 2, WORLD_WIDTH * 3, WORLD_HEIGHT * 3,
+      Phaser.Display.Color.HexStringToColor(P.outline).color,
+    ).setDepth(DEPTH.dim).setAlpha(0);
 
     this.setUpCamera();
     this.setUpInput();
@@ -57,14 +99,23 @@ export class WorldScene extends Phaser.Scene {
     this.zoneId = zone.id;
     const hud: HudData = { zoneName: zone.name, visited: 0, total: this.founders.length };
     this.scene.launch('HudScene', hud);
-    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scene.stop('HudScene'));
+    const stopListening = gameEvents.on('conversation:close', () => this.endConversation());
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      stopListening();
+      this.scene.stop('HudScene');
+    });
   }
 
   override update(_time: number, delta: number): void {
-    this.player.move(delta);
+    if (this.isExploring()) this.player.move(delta);
     this.pathMarker.setVisible(this.player.isFollowingPath);
-    this.trackZone();
-    this.trackNearby();
+    // Asked again because arriving at a founder starts a conversation.
+    if (this.isExploring()) {
+      this.trackZone();
+      this.trackNearby();
+    } else {
+      for (const speaker of [this.player, this.talkingTo]) speaker?.setDepth(DEPTH.speakers + speaker.y);
+    }
   }
 
   private createMapBodies(): void {
@@ -89,17 +140,12 @@ export class WorldScene extends Phaser.Scene {
     this.cameras.main.setRoundPixels(false);
     const fit = (): void => {
       fitWorldCamera(this, EXPLORE_ZOOM);
-      for (const founder of this.founders) founder.setLabelZoom(this.cameras.main.zoom);
-      this.focusCamera();
+      this.exploreZoom = this.cameras.main.zoom;
+      if (!this.isExploring()) this.cameras.main.removeBounds();
+      this.updateCamera(0);
     };
-    const target = new Phaser.Math.Vector2();
-    const follow = (_time: number, delta: number): void => {
-      // Same easing at any frame rate.
-      const share = 1 - (1 - CAMERA_LERP) ** ((delta * 60) / 1000);
-      this.focus.lerp(target.set(this.player.x, this.player.y), share);
-      this.focusCamera();
-    };
-    this.focus.set(this.player.x, this.player.y);
+    const follow = (_time: number, delta: number): void => this.updateCamera(delta);
+    this.view = { x: this.player.x, y: this.player.y, zoom: EXPLORE_ZOOM };
     fit();
     // After physics has moved the sprite for this frame.
     this.events.on(Phaser.Scenes.Events.POST_UPDATE, follow);
@@ -110,17 +156,81 @@ export class WorldScene extends Phaser.Scene {
     });
   }
 
-  /** Centre on the focus point, held inside the map and on a whole screen pixel so art never shimmers. */
-  private focusCamera(): void {
+  /** Targets are worked out afresh every frame, so a resize is picked up in any phase. */
+  private updateCamera(delta: number): void {
+    const { player } = this;
+    switch (this.phase) {
+      case 'EXPLORING': {
+        // Same easing at any frame rate.
+        const share = 1 - (1 - CAMERA_LERP) ** ((delta * 60) / 1000);
+        const { x, y } = this.view;
+        // Held inside the map every frame, to ease from its edge and not from out of bounds.
+        this.view = this.exploreView(
+          Phaser.Math.Linear(x, player.x, share), Phaser.Math.Linear(y, player.y, share),
+        );
+        break;
+      }
+      case 'ZOOMING_IN':
+        this.view = blendViews(this.zoomFrom, this.conversationView(), this.speakersCentre(), this.zoomProgress);
+        break;
+      case 'CONVERSING':
+        this.view = this.conversationView();
+        break;
+      case 'ZOOMING_OUT':
+        this.view = blendViews(this.zoomFrom, this.exploreView(player.x, player.y), player, this.zoomProgress);
+        break;
+    }
+    this.applyView();
+  }
+
+  /** Point the camera at the view, on a whole screen pixel so art never shimmers. */
+  private applyView(): void {
+    const { x, y, zoom } = this.view;
     const camera = this.cameras.main;
-    const halfWidth = camera.width / 2;
-    const halfHeight = camera.height / 2;
-    const scrollX = camera.clampX(this.focus.x - halfWidth);
-    const scrollY = camera.clampY(this.focus.y - halfHeight);
-    // Ease from the edge of the map, not from out of bounds.
-    this.focus.set(scrollX + halfWidth, scrollY + halfHeight);
-    const snap = (value: number): number => Math.round(value * camera.zoom) / camera.zoom;
-    camera.setScroll(snap(scrollX), snap(scrollY));
+    const snap = (value: number): number => Math.round(value * zoom) / zoom;
+    camera.setZoom(zoom).setScroll(snap(x - camera.width / 2), snap(y - camera.height / 2));
+    for (const founder of this.founders) founder.setLabelZoom(zoom);
+  }
+
+  /** Centred on a point, but held inside the map. */
+  private exploreView(x: number, y: number): CameraView {
+    const zoom = this.exploreZoom;
+    const { width, height } = this.cameras.main;
+    const hold = (value: number, half: number, size: number): number =>
+      half * 2 >= size ? size / 2 : Phaser.Math.Clamp(value, half, size - half);
+    return { x: hold(x, width / zoom / 2, WORLD_WIDTH), y: hold(y, height / zoom / 2, WORLD_HEIGHT), zoom };
+  }
+
+  /** Speakers on the left, clear of the panel. May look past the map's edge, mostly behind the panel. */
+  private conversationView(): CameraView {
+    // Big windows raise the explore zoom; keep the same step between the two.
+    const zoom = this.exploreZoom * (CONVERSATION_ZOOM / EXPLORE_ZOOM);
+    const { x, y } = this.speakersCentre();
+    return { x: x + ((0.5 - SPEAKERS_SCREEN_X) * this.cameras.main.width) / zoom, y, zoom };
+  }
+
+  private speakersCentre(): Point {
+    const { player } = this;
+    const other = this.talkingTo ?? player;
+    return { x: (player.x + other.x) / 2, y: (player.y + other.y - CHAR_HEIGHT) / 2 };
+  }
+
+  /** Move the camera and the dimming together, starting from the current view. */
+  private startZoom(duration: number, dimTo: number, onComplete: () => void): void {
+    this.zoomFrom = this.view;
+    this.zoomProgress = 0;
+    const dimFrom = this.dim.alpha;
+    this.tweens.addCounter({
+      from: 0,
+      to: 1,
+      duration,
+      ease: 'Cubic.easeOut',
+      onUpdate: (tween) => {
+        this.zoomProgress = tween.getValue() ?? 0;
+        this.dim.setAlpha(Phaser.Math.Linear(dimFrom, dimTo, this.zoomProgress));
+      },
+      onComplete,
+    });
   }
 
   // ---- Input
@@ -129,7 +239,7 @@ export class WorldScene extends Phaser.Scene {
     this.input.on(
       Phaser.Input.Events.POINTER_DOWN,
       (pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
-        if (!pointer.leftButtonDown()) return;
+        if (!this.isExploring() || !pointer.leftButtonDown()) return;
         const founder = over.map((target) => target.getData('founder') as FounderNpc | undefined).find(Boolean);
         if (founder) this.walkToFounder(founder);
         else this.walkToPoint(this.cameras.main.getWorldPoint(pointer.x, pointer.y));
@@ -140,7 +250,7 @@ export class WorldScene extends Phaser.Scene {
     keyboard.addCapture('SPACE');
     for (const key of ['E', 'SPACE']) {
       keyboard.on(`keydown-${key}`, (event: KeyboardEvent) => {
-        if (!event.repeat && this.nearby) this.talkTo(this.nearby);
+        if (!event.repeat && this.nearby) this.startConversation(this.nearby);
       });
     }
   }
@@ -188,7 +298,7 @@ export class WorldScene extends Phaser.Scene {
     const path = findPath(start, alreadyThere, this.canWalk)
       ?? findPath(start, sides, this.canWalk)
       ?? findPath(start, beside, this.canWalk);
-    if (path) this.startPath(path, () => this.talkTo(founder));
+    if (path) this.startPath(path, () => this.startConversation(founder));
   }
 
   private startPath(path: Tile[], onArrive?: () => void): void {
@@ -224,21 +334,70 @@ export class WorldScene extends Phaser.Scene {
     }
   }
 
-  /** Turn to each other and announce the conversation. M3 adds the zoom and the panel. */
-  private talkTo(founder: FounderNpc): void {
+  // ---- Conversation: EXPLORING -> ZOOMING_IN -> CONVERSING -> ZOOMING_OUT -> EXPLORING
+
+  private isExploring(): boolean {
+    return this.phase === 'EXPLORING';
+  }
+
+  private startConversation(founder: FounderNpc): void {
+    if (!this.isExploring()) return;
+    this.phase = 'ZOOMING_IN';
+    this.setWorldInput(false);
+
     const { player } = this;
     player.cancelPath();
     player.face(facingAlong(founder.x - player.x, founder.y - player.y));
     founder.facePoint(player.x, player.y);
     if (this.talkingTo !== founder) this.talkingTo?.lookAhead();
     this.talkingTo = founder;
+    this.nearby?.setPromptVisible(false);
+    this.nearby = null;
+    founder.setLabelVisible(false);
 
-    const startupId = founder.profile.id;
+    const startup = founder.profile;
+    const startupId = startup.id;
     if (!this.visited.has(startupId)) {
       this.visited.add(startupId);
       founder.markVisited();
       gameEvents.emit('founder:visited', { startupId, visited: this.visited.size, total: this.founders.length });
     }
-    gameEvents.emit('conversation:open', { startupId });
+    gameEvents.emit('conversation:start', { startupId });
+
+    // Founders near the edge of the map could not be framed on the left otherwise.
+    this.cameras.main.removeBounds();
+    this.startZoom(ZOOM_IN_MS, DIM_ALPHA, () => {
+      this.phase = 'CONVERSING';
+      gameEvents.emit('conversation:open', { startup });
+    });
+  }
+
+  /** The panel has already hidden itself by now. */
+  private endConversation(): void {
+    const founder = this.talkingTo;
+    if (this.phase !== 'CONVERSING' || !founder) return;
+    this.phase = 'ZOOMING_OUT';
+    this.startZoom(ZOOM_OUT_MS, 0, () => {
+      this.phase = 'EXPLORING';
+      // Any earlier and the bounds would yank a camera that is still past the edge.
+      this.cameras.main.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
+      for (const speaker of [this.player, founder]) speaker.setDepth(DEPTH.ySort + speaker.y);
+      founder.setLabelVisible(true);
+      this.setWorldInput(true);
+      gameEvents.emit('conversation:end', { startupId: founder.profile.id });
+    });
+  }
+
+  /** While off, every key belongs to the page, so typing works and nothing reaches the game. */
+  private setWorldInput(enabled: boolean): void {
+    this.input.enabled = enabled;
+    if (!enabled) this.input.manager.canvas.style.cursor = '';
+    const { keyboard } = this.input;
+    if (!keyboard) return;
+    // A key released while the game was not listening would otherwise stay held.
+    keyboard.resetKeys();
+    keyboard.enabled = enabled;
+    if (enabled) keyboard.enableGlobalCapture();
+    else keyboard.disableGlobalCapture();
   }
 }

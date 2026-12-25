@@ -70,6 +70,11 @@ export class FounderNpc extends Phaser.GameObjects.Sprite {
     return this.distanceTo(x, y) <= TALK_RADIUS;
   }
 
+  /** Hidden while talking, when the info card says it all. */
+  setLabelVisible(visible: boolean): void {
+    this.label.setVisible(visible);
+  }
+
   setPromptVisible(visible: boolean): void {
     if (this.prompt.visible === visible) return;
     this.prompt.setVisible(visible);

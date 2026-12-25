@@ -7,6 +7,7 @@ export const WORLD_WIDTH = WORLD_COLS * TILE_SIZE;
 export const WORLD_HEIGHT = WORLD_ROWS * TILE_SIZE;
 
 export const EXPLORE_ZOOM = 2.5;
+export const CONVERSATION_ZOOM = 4.5;
 
 /**
  * Camera offset in world pixels. At 2.5x zoom every other art pixel's edge
@@ -24,4 +25,7 @@ export const DEPTH = {
   marker: 4,
   ySort: 10,
   labels: 5_000,
+  /** Conversation backdrop: darkens everything above, but not the two speakers. */
+  dim: 10_000,
+  speakers: 10_010,
 } as const;

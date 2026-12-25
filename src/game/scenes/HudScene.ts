@@ -34,6 +34,8 @@ export class HudScene extends Phaser.Scene {
         this.arrange();
       }),
       gameEvents.on('founder:visited', (progress) => this.showCount(progress.visited, progress.total)),
+      gameEvents.on('conversation:start', () => this.scene.setVisible(false)),
+      gameEvents.on('conversation:end', () => this.scene.setVisible(true)),
     ];
     this.scale.on(Phaser.Scale.Events.RESIZE, this.arrange, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
