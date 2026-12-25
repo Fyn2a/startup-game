@@ -5,9 +5,12 @@ export type ChatStatus = 'live' | 'offline';
 
 /**
  * Answers the player. The conversation so far starts with the founder's
- * greeting and ends with the question to answer.
+ * greeting and ends with the question to answer. The signal is aborted when the
+ * player leaves before the reply is in.
  */
-export type MessageHandler = (startup: StartupProfile, messages: readonly ChatMessage[]) => Promise<string>;
+export type MessageHandler = (
+  startup: StartupProfile, messages: readonly ChatMessage[], signal: AbortSignal,
+) => Promise<string>;
 
 const STATUS_LABELS: Record<ChatStatus, string> = { live: 'Live AI', offline: 'Offline Mode' };
 
@@ -18,12 +21,8 @@ const STAGE_CLASSES: Record<StartupStage, string> = {
   'Series B': 'stage-series-b',
 };
 
-/** Stand-in until M4: written answers to the starter questions, the fallback line for the rest. */
-const cannedReply: MessageHandler = async (startup, messages) => {
-  const question = messages[messages.length - 1]?.content;
-  const starter = startup.starterQuestions.find((item) => item.question === question);
-  return starter?.offlineAnswer ?? startup.offlineFallback;
-};
+/** Used until setMessageHandler is called. */
+const fallbackReply: MessageHandler = async (startup) => startup.offlineFallback;
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -50,6 +49,8 @@ export class ConversationOverlay {
   private readonly founderRole = el('p', 'chat-role');
   private readonly status = el('span', 'status-pill');
   private readonly log = el('div', 'chat-log');
+  /** In the log only while waiting for a reply. */
+  private readonly typing = el('div', 'chat-message from-assistant');
   private readonly chips = el('div', 'chat-chips');
   private readonly input = el('input', 'chat-input');
   private readonly send = el('button', 'pixel-button chat-send', 'Send');
@@ -58,10 +59,12 @@ export class ConversationOverlay {
   /** Replaced on every open, which also tells a late reply that its conversation is over. */
   private messages: ChatMessage[] = [];
   private waiting = false;
+  /** Cancels the reply being waited for. */
+  private pending: AbortController | null = null;
   /** The key that started the conversation may still be held down, repeating into the input. */
   private ignoreRepeats = false;
 
-  constructor(root: HTMLElement, private handler: MessageHandler = cannedReply) {
+  constructor(root: HTMLElement, private handler: MessageHandler = fallbackReply) {
     this.build();
     this.setStatus('offline');
     root.append(this.panel);
@@ -97,9 +100,13 @@ export class ConversationOverlay {
     back.title = 'Esc';
     back.addEventListener('click', () => this.close());
 
+    // Read out when it changes.
+    this.status.setAttribute('role', 'status');
     this.log.setAttribute('role', 'log');
     this.log.setAttribute('aria-label', 'Conversation');
     this.log.tabIndex = 0;
+    this.typing.setAttribute('role', 'img');
+    this.typing.append(el('div', 'chat-bubble chat-typing', el('span'), el('span'), el('span')));
     this.input.id = 'chat-input';
     this.input.type = 'text';
     this.input.autocomplete = 'off';
@@ -144,6 +151,7 @@ export class ConversationOverlay {
     this.founderName.textContent = founder.name;
     this.founderRole.textContent = founder.role;
     this.panel.setAttribute('aria-label', `Conversation with ${founder.name}, ${startup.companyName}`);
+    this.typing.setAttribute('aria-label', `${founder.name} is typing`);
     this.input.value = '';
     this.input.placeholder = `Ask ${founder.name} a question`;
     this.input.setAttribute('aria-label', this.input.placeholder);
@@ -167,6 +175,8 @@ export class ConversationOverlay {
     if (!startup) return;
     this.startup = null;
     this.messages = [];
+    this.pending?.abort();
+    this.setWaiting(false);
     this.input.blur();
     this.panel.hidden = true;
     gameEvents.emit('conversation:close', { startupId: startup.id });
@@ -193,10 +203,13 @@ export class ConversationOverlay {
     this.addMessage('user', question);
     this.setWaiting(true);
     this.input.focus({ preventScroll: true });
+    const pending = new AbortController();
+    this.pending = pending;
     let reply: string;
     try {
-      reply = await this.handler(startup, [...messages]);
+      reply = await this.handler(startup, [...messages], pending.signal);
     } catch (error) {
+      if (pending.signal.aborted) return;
       console.error('[chat] No reply:', error);
       reply = startup.offlineFallback;
     }
@@ -210,13 +223,20 @@ export class ConversationOverlay {
     this.waiting = waiting;
     this.send.disabled = waiting;
     for (const chip of this.chips.querySelectorAll('button')) chip.disabled = waiting;
+    if (waiting) this.addToLog(this.typing);
+    else this.typing.remove();
   }
 
   private addMessage(role: ChatMessage['role'], content: string): void {
     this.messages.push({ role, content });
     const speaker = role === 'user' ? 'You' : this.startup?.founder.name ?? '';
-    this.log.append(el('div', `chat-message from-${role}`,
+    this.addToLog(el('div', `chat-message from-${role}`,
       el('span', 'chat-speaker', speaker), el('p', 'chat-bubble', content)));
+  }
+
+  /** The stylesheet makes the scrolling smooth. */
+  private addToLog(entry: HTMLElement): void {
+    this.log.append(entry);
     this.log.scrollTop = this.log.scrollHeight;
   }
 }
