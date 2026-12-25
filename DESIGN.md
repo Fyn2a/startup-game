@@ -57,9 +57,16 @@ startup-game/
 ├── vite.config.ts                  # Registers /api/chat dev middleware plugin
 ├── public/
 │   └── data/
-│       └── startups.json           # Editable biotech startup dataset (7 founders)
+│       ├── startups.json           # Editable Silicon Valley biotech dataset (7 founders)
+│       └── riyadh-startups.json    # Editable Riyadh biotech dataset (7 real organizations)
+├── vercel.json                     # Vercel build/function config (maxDuration for LLM fallback)
+├── api/
+│   ├── chat/
+│   │   └── status.ts               # Vercel Serverless Function: GET /api/chat/status
+│   └── chat.ts                     # Vercel Serverless Function: POST /api/chat
 ├── server/
-│   └── chatProxyPlugin.ts          # Vite plugin: POST /api/chat + GET /api/chat/status
+│   ├── chatCore.ts                 # Shared request validation, OpenAI-compat fetch & fallback logic
+│   └── chatProxyPlugin.ts          # Vite dev/preview middleware wrapping chatCore.ts
 └── src/
     ├── main.ts                     # Bootstraps Phaser game + DOM overlay controller
     ├── styles/
@@ -81,16 +88,21 @@ startup-game/
         │   ├── propGenerator.ts    # Generates tables, laptops, espresso, lab benches, palms, train
         │   └── spriteGenerator.ts  # Generates Male/Female player & 7 founder 16x24 spritesheets
         ├── map/
-        │   ├── valleyMapData.ts    # 60x40 tile grid, zone rects, collision grid, prop placements
+        │   ├── cityMap.ts          # Shared CityId / CityMapDefinition contract & registry
+        │   ├── valleyMapData.ts    # Silicon Valley 60x40 map definition (zones, ground, props, transit)
+        │   ├── riyadhMapData.ts    # Riyadh 60x40 map definition (KAFD, KACST/Garage, Diriyah café, Metro)
+        │   ├── valleyRenderer.ts   # City-agnostic tilemap/prop/shadow renderer
         │   └── pathfinder.ts       # Lightweight 4-directional grid A* pathfinder
         ├── entities/
         │   ├── Player.ts           # Movement controller (WASD/Arrows + A* path follower)
-        │   └── FounderNpc.ts       # NPC sprite, name/stage label, visited checkmark, proximity check
+        │   ├── FounderNpc.ts       # NPC sprite, name/stage label, visited checkmark, proximity check
+        │   └── TransitStop.ts      # Interactive Caltrain / Riyadh Metro Airport Shuttle travel trigger
         └── scenes/
-            ├── BootScene.ts        # Runs procedural art generators + loads startups.json
-            ├── TitleScene.ts       # Sunny preview backdrop + Male/Female avatar selector
-            ├── WorldScene.ts       # Map rendering, collisions, player, NPCs, camera zoom state machine
-            └── HudScene.ts         # Subtle top bar: current zone name + Founders Met (X/7)
+            ├── BootScene.ts        # Runs procedural art generators + loads both city startup JSONs
+            ├── TitleScene.ts       # Live city preview backdrop + Silicon Valley/Riyadh + Male/Female selector
+            ├── WorldScene.ts       # Renders active city, collisions, player, NPCs, transit, camera zoom
+            ├── TravelScene.ts      # ~1s pixel-art flight banner transition between Silicon Valley & Riyadh
+            └── HudScene.ts         # Top bar: city + zone name, per-city Met (X/7), and Fly-to-City button
 ```
 
 ---
@@ -340,3 +352,107 @@ LLM_MODEL=gpt-4o-mini
 2. **Keyword/Topic Scoring:** Normalize user text (lowercase, strip punctuation), score each rule in `startup.offlineTopics` plus built-in global biotech/Valley topic rules (referencing `companyName`, `stage`, `teamSize`, `valleySpot`, `keyProblem`, `oneLinePitch`), and pick the highest-scoring match.
 3. **Graceful In-Character Fallback:** If no topic matches, return `startup.offlineFallback`, subtly steering the player toward topics the founder knows best.
 4. **Fresh Session Rule:** Each time a conversation opens, `ConversationOverlay` initializes a brand-new message array `[greeting]` and discards previous turns when closing.
+
+---
+
+## 9. Production Deployment (Vercel) & Mobile/Touch Architecture
+
+### Shared Serverless Architecture (`server/chatCore.ts` + `api/`)
+To avoid diverging logic between local Vite dev/preview and Vercel production:
+- **`server/chatCore.ts`** holds the pure Node HTTP chat proxy logic: env config parsing (`LLM_API_KEY`, `LLM_BASE_URL`, `LLM_MODEL`, `LLM_FALLBACK_MODELS`), strict JSON request validation, multi-model fallback/resting, `AbortController` timeouts, and error sanitization.
+- **`server/chatProxyPlugin.ts`** becomes a thin Vite dev/preview middleware wrapper delegating `/api/chat/status` and `/api/chat` to `chatCore.ts`.
+- **`api/chat/status.ts`** and **`api/chat.ts`** are thin Vercel Node.js Serverless Functions reading `process.env` and calling `chatCore.ts` (handling both pre-parsed `req.body` and raw streams safely).
+- **`vercel.json`** configures function `maxDuration: 30` for `api/chat.ts` so multi-model fallback never hits a short default timeout.
+
+### Responsive Mobile & Touch Design (`< 820px` / Coarse Pointers)
+- **Viewport & Touch Hygiene:** `viewport-fit=cover` in `index.html`, `touch-action: none` on `#phaser-container` and `<canvas>`, `100dvh` layout sizing, and `env(safe-area-inset-*)` margins so notches, browser toolbars, and virtual keyboards never clip the UI.
+- **Tap-to-Walk & Tap-NPC:** Reuse the existing A* click-to-move handler for touch pointers, expand `FounderNpc` hit areas slightly on coarse pointers, and switch proximity cues to `"Tap to talk"` on touch devices.
+- **Responsive `TitleScene` & `HudScene`:**
+  - `TitleScene` scales by `Math.min(1, width / LAYOUT_WIDTH, height / LAYOUT_HEIGHT) / camera.zoom` so the logo, cards, and button never overflow portrait phone widths, and updates the hint text on touch devices.
+  - `HudScene` compacts/stacks the zone pill and `Founders Met` pill cleanly when `width < 640px` so the two pills never overlap.
+- **Stacked Mobile Conversation Framing (`width < 820px`):**
+  ```text
+  +-------------------------------------+
+  |      PHASER CANVAS (Top ~32%)       |
+  |             [P]   [F]               |
+  |       (Centered, brightly lit)      |
+  +-------------------------------------+
+  | [HelixHarbor] [Series A] [Details▾] |
+  | (Expandable Startup Info Card)      |
+  +-------------------------------------+
+  | Elena Vance    [Live AI]  [Back]    |
+  | ----------------------------------- |
+  | Elena: "Welcome to HelixHarbor!..." |
+  | [Starter Chip 1] [Starter Chip 2]   |
+  | [ Ask Elena...            ] [Send]  |
+  +-------------------------------------+
+  ```
+  - `WorldScene.conversationView()` detects narrow/portrait layout (`width < 820px`) and frames the player+founder centered horizontally (`x = 0.5`) in the upper ~32% (`y ≈ 0.17` of viewport height) instead of left-shifted `0.22`.
+  - `ConversationOverlay` skips `input.focus()` on open when `matchMedia('(pointer: coarse)').matches` so the virtual keyboard doesn't immediately cover the screen, and collapses the Info Card into a compact expandable toggle on small screens (or when typing) so the chat log and input stay comfortable to use.
+
+---
+
+## 10. Riyadh Biotech District & Dual-City Architecture
+
+### City Abstraction (`CityId` & `CityMapDefinition`)
+To support both Silicon Valley and Riyadh cleanly without duplicating scene logic:
+- `CityId = 'silicon_valley' | 'riyadh'`
+- `ZoneId` expands to include Riyadh zones: `'olaya_cafe' | 'kacst_garage' | 'kafd_strip' | 'king_fahd_metro'` alongside Silicon Valley's `'coffee_patio' | 'garage_coworking' | 'sand_hill' | 'bay_streets'`.
+- `StartupStage` extends cleanly with `'Early Stage' | 'Growth' | 'National Anchor' | 'Foundation'` (with color-coded stage pills: warm amber for `Early Stage`, emerald for `Growth`, royal Saudi emerald/gold accent for `National Anchor`, indigo for `Foundation`), keeping all Silicon Valley stage values intact.
+- `CityMapDefinition` encapsulates each city's `id`, display `name`, `spotLabel` (`'Valley spot'` vs `'Riyadh spot'`), `playerSpawn`, `backdropCentre`, `zones`, `ground`, `buildings`, `props`, `tabletop`, `wallDecor`, `transitStop` (tile + label + destination city), and walkability helpers so `valleyRenderer.ts`, `TitleScene`, and `WorldScene` render any city polymorphically.
+- Session state (`visitedByCity: Record<CityId, Set<string>>` stored in Phaser's `registry`) preserves visited founders across flights between Silicon Valley and Riyadh for the current browser session.
+
+### Riyadh Visual Palette & Procedural Pixel Art
+- **Sunlit Desert-Modern Palette Additions (`src/game/art/palette.ts`):** Warm Najdi sandstone (`#E6CFA8` / `#C9AD82` / `#A88B61`), golden Riyadh limestone pavers (`#F2E2C4`), faceted KAFD sky-teal & silver glass (`#6BB8CE` / `#E0F4FA` / `#B8C8D4`), date-palm frond greens (`#3E8E4C` / `#5CA960`), Riyadh Metro royal blue & silver (`#1E6FB8` / `#DCE5EE`), and Saudi emerald signage accent (`#0F8A4B`).
+- **Riyadh Tiles & Props (`tilesetGenerator.ts`, `propGenerator.ts`, `spriteGenerator.ts`):**
+  - Tiles: sandstone courtyard pavers, Najdi patterned building cornice/parapet, KAFD faceted geometric glass façade, desert boulevard pavers, sleek Metro platform/track.
+  - Props: date palm trees, Najdi courtyard arches/shade pergolas, Arabic coffee (*qahwa*) & specialty espresso stand, modern wet-lab benches & microscopes, Riyadh specialty coffee/shawarma food truck, sleek Riyadh Metro train car, and an Airport Shuttle sign at both transit stops.
+  - Founder Sprites: 7 distinct Riyadh representative `spriteVariant` presets featuring authentic modern Riyadh attire variety (crisp white thobe + red-and-white ghutra/shemagh, modern abaya/blazer, and scientific lab coats over smart attire).
+
+### Riyadh `60 × 40` Map Layout (`src/game/map/riyadhMapData.ts`)
+```text
+  x=0              x=18             x=36                           x=59
+y=0 +----------------+----------------+------------------------------+
+    | AL OLAYA /     |  OLAYA NORTH   |  KAFD BIOTECH STRIP          |
+    | DIRIYAH CAFÉ   |  BOULEVARD     |  +--------+ +------+ +-----+ |
+    | [Qahwa Stand]  |  [Crosswalk]   |  |Genalive| |SVAX  | |Lifer| |
+    | (Date Palms &  |  [Date Palms]  |  |  Lab   | |Bio   | |Tower| |
+    |  Courtyard)    |                |  |  *R5   | | *R6  | | *R7 | |
+    |   *R1 Nuqta    |                |  +--------+ +------+ +-----+ |
+y=16+-----======-----+=====[  ]=======+=====[  ]======[  ]=====[  ]==+
+    |              KING FAHD BOULEVARD (Date Palms, Shaded Benches)  |
+    |   [Crosswalk]  <--- Player Spawn (x=22, y=19) ---> [Crosswalk] |
+y=22+-----======-----+=====[  ]=======+==============================+
+    | KACST & THE GARAGE              |  METRO PLAZA &               |
+    | BIO-INNOVATION HUB              |  SPECIALTY FOOD TRUCK CORNER |
+    | [Wet-Lab Wing]   [Incubator]    |  [Riyadh Bites & Coffee]     |
+    | [Microscopes]    [Whiteboards]  |    *R4 Novo Genomics         |
+    | [Cloud-Lab Gear] [Lounges]      |  [Date Palms] [Shuttle Sign] |
+    |   *R2 Nawah       *R3 BIC       |  ==========================  |
+    |                                 |  [ RIYADH METRO / SHUTTLE  ] |
+y=39+---------------------------------+------------------------------+
+```
+
+### Riyadh Biotech Roster (`public/data/riyadh-startups.json`)
+| # | Organization | Representative NPC | Stage | Riyadh Zone |
+| :-: | :--- | :--- | :--- | :--- |
+| **R1** | **Nuqta Genomics** | Tariq Al-Harbi *(Lead Bioinformatician)* | `Early Stage` | Al Olaya / Diriyah Café Courtyard |
+| **R2** | **Nawah Scientific** | Dr. Layla Mansour *(Cloud-Lab Director)* | `Growth` | KACST & The Garage Bio-Innovation Hub |
+| **R3** | **Biotech Innovations (BIC)** | Omar Al-Qahtani *(Clinical R&D Lead)* | `Early Stage` | KACST & The Garage Bio-Innovation Hub |
+| **R4** | **Novo Genomics** | Dr. Nora Al-Dosari *(Precision Genomics Specialist)* | `Growth` | King Fahd Blvd & Riyadh Metro Plaza |
+| **R5** | **Genalive** | Faisal Al-Otaibi *(Clinical Sequencing Lead)* | `Growth` | KAFD Biotech Strip |
+| **R6** | **SaudiVax (SVAX)** | Dr. Reem Al-Ghamdi *(Bioprocess Engineer)* | `Growth` | KAFD Biotech Strip |
+| **R7** | **Lifera** | Khalid Al-Mutairi *(Biomanufacturing Strategy Lead)* | `National Anchor` | KAFD Biotech Strip |
+
+### Dual-City Travel Flow (`TravelScene`)
+```text
+[TitleScene] (Destination: Silicon Valley | Riyadh + Avatar: Male | Female)
+     │
+     ▼
+[WorldScene (cityId)] ◀─────── (~1s Flight Banner: TravelScene) ───────▶ [WorldScene (otherCityId)]
+     │                                 ▲                                          │
+     └── HUD "Fly to [City]" OR ───────┘──────── Interactive Transit Stop ────────┘
+         (Caltrain / Airport Shuttle ↔ Riyadh Metro / Airport Shuttle)
+```
+- Travel preserves `avatar`, `visitedByCity`, and chat status (`Live AI` / `Offline Mode`).
+- `HudScene` displays `[City] · [Zone]` (compacting cleanly on mobile), `Met X / 7` for the active city, and a clickable/tappable **`✈ Fly to [Other City]`** button with tooltip/sub-label showing combined `X / 14` progress.

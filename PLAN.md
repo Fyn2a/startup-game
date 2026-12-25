@@ -1,7 +1,7 @@
 # Milestone Build Plan (PLAN.md)
 ## Silicon Valley Biotech Explorer
 
-Implementation is broken into **4 small, testable milestones**. Each milestone ends in a runnable browser build with clear manual verification checks before moving to the next.
+Implementation is broken into **6 small, testable milestones** (Milestones 1–4 complete the desktop Silicon Valley v1 build; Milestone 5 adds Vercel production deployment and mobile/touch support; Milestone 6 adds the Riyadh Biotech District and dual-city travel). Each milestone ends in a runnable browser build with clear manual verification checks before moving to the next.
 
 ---
 
@@ -113,3 +113,74 @@ Implementation is broken into **4 small, testable milestones**. Each milestone e
 - [ ] **Live AI Mode (With `.env`):** Setting `LLM_API_KEY` (+ optional `LLM_BASE_URL` / `LLM_MODEL`) in `.env` switches the badge to `Live AI`, routes requests through `/api/chat`, and returns grounded in-character LLM responses without exposing the API key in browser DevTools or bundles.
 - [ ] **Graceful Failover:** Providing an invalid API key or unreachable `LLM_BASE_URL` automatically falls back to `Offline Mode` with a valid in-character response and zero unhandled exceptions.
 - [ ] **Full Playthrough:** Select Male or Female → explore all 4 zones → talk to all 7 biotech founders (`Founders Met: 7 / 7`) → test `Esc`, `"Back to World"`, window resize during zoom, and `npm run build` + `npm run typecheck` passing cleanly.
+
+---
+
+## Milestone 5: Vercel Production Deployment & Mobile / Touch Support
+
+**Goal:** Make the game production-deployable on Vercel (with live serverless `/api/chat` and `/api/chat/status` endpoints sharing the proxy core) and smoothly playable on phones and tablets via tap-to-walk, responsive HUD/Title scaling, and a stacked mobile conversation layout.
+
+### Files to Create / Edit
+- `server/chatCore.ts` — Extract shared chat proxy logic (config parsing, strict request validation, OpenAI-compatible completions, multi-model fallback, timeouts, sanitized error handling) out of `server/chatProxyPlugin.ts` so Vite dev/preview and Vercel serverless functions share one implementation.
+- `server/chatProxyPlugin.ts` *(edit)* — Thin Vite `configureServer` / `configurePreviewServer` wrapper delegating to `server/chatCore.ts`.
+- `api/chat/status.ts` — Vercel Serverless Function exposing `GET /api/chat/status` via `server/chatCore.ts` and `process.env`.
+- `api/chat.ts` — Vercel Serverless Function exposing `POST /api/chat` via `server/chatCore.ts` and `process.env` (handling both pre-parsed `req.body` and raw streams).
+- `vercel.json` — Vercel config setting Vite build/output defaults and `maxDuration: 30` on `api/chat.ts`.
+- `tsconfig.json` *(edit)* — Add `"api"` to `"include"` so `npm run typecheck` validates serverless functions.
+- `index.html` *(edit)* — Add `viewport-fit=cover` to the viewport meta tag.
+- `src/game/scenes/TitleScene.ts` *(edit)* — Scale layout by both width and height (`Math.min(1, width / LAYOUT_WIDTH, height / LAYOUT_HEIGHT)`) so portrait phones never clip horizontally, and show touch-friendly helper copy on coarse pointers.
+- `src/game/scenes/HudScene.ts` *(edit)* — Responsive compact/stacked HUD layout on narrow screens (`< 640px`) with safe-area top padding so zone name and `Founders Met` pills never collide.
+- `src/game/entities/FounderNpc.ts` *(edit)* — Use `"Tap to talk"` cue on coarse pointers and slightly expand interactive tap bounds for touch ergonomics.
+- `src/game/scenes/WorldScene.ts` *(edit)* — Ensure touch taps reliably trigger A* walk-to-point and walk-to-founder; update `conversationView()` to frame speakers centered in the **top ~32%** on narrow/portrait viewports (`< 820px`) and left-shifted on desktop (`>= 820px`), recalibrating live on resize/orientation change.
+- `src/ui/ConversationOverlay.ts` *(edit)* — Skip auto-focusing `#chat-input` on open for coarse-pointer touch devices (preventing instant virtual-keyboard popup), and add a clean collapsible Startup Info Card toggle on compact/mobile viewports so chat stays spacious while typing.
+- `src/styles/main.css` *(edit)* — Add `touch-action: none` on `#phaser-container` / canvas, `100dvh` + `env(safe-area-inset-*)` sizing, stacked bottom-sheet `.conversation` layout at `@media (max-width: 819px)`, compact collapsible Info Card styling, and comfortable touch targets (`>= 40px`) for buttons and starter chips.
+- `README.md` *(edit)* — Add a **Deploying to Vercel** section (connecting GitHub repo, setting `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL` / `LLM_FALLBACK_MODELS`, Offline Mode behavior when unset) and note touch/mobile controls.
+
+### Dependencies
+- Milestone 4 complete.
+
+### Manual Verification Checks
+- [ ] `npm run typecheck` and `npm run build` succeed cleanly (covering `src/`, `server/`, and `api/`), and `dist/` contains zero server secrets or proxy code.
+- [ ] **Local Parity:** `npm run dev` and `npm run preview` continue serving `GET /api/chat/status` and `POST /api/chat` identically via the shared `server/chatCore.ts`.
+- [ ] **Vercel Serverless Handlers:** Verified with `vercel dev` or unit/smoke test (and after deploying to Vercel): `GET /api/chat/status` returns `{ mode: "live" | "offline" }`, `POST /api/chat` returns grounded AI replies when `LLM_API_KEY` is set in Vercel env vars, and falls back gracefully to Offline Mode when unset.
+- [ ] **Mobile Portrait (`390×844` & `360×740`) + Orientation Flip:**
+  - Title screen logo, Male/Female cards, and button fit cleanly with zero horizontal overflow.
+  - Top HUD zone pill and `Founders Met` counter never overlap.
+  - Tapping the map walks smoothly around obstacles via A* without scrolling/zooming the page; tapping a founder walks up and opens the conversation.
+  - Conversation zooms in with player & founder centered cleanly in the top ~32%, bottom sheet shows collapsible Startup Info Card + chat without auto-popping the keyboard, and focusing the input keeps the send bar usable above the mobile keyboard.
+- [ ] **Desktop Regression Check (`1280×720+`):** Left-shifted camera zoom, right-side overlay, WASD/Arrows, `E`/`Space`, `Esc`, and auto-focus on desktop remain completely intact.
+
+---
+
+## Milestone 6: Riyadh Biotech District & Dual-City Travel (All English)
+
+**Goal:** Refactor map/data loading to support multiple cities, build the dedicated `60×40` Riyadh pixel-art biotech district with 7 real Saudi biotech organizations in `public/data/riyadh-startups.json`, and wire seamless dual-city selection on the Title Screen plus in-world flight travel via both the HUD button and interactive transit stops.
+
+### Files to Create / Edit
+- `public/data/riyadh-startups.json` — Curated English dataset for 7 real Riyadh/Saudi biotech organizations (*Nuqta Genomics*, *Nawah Scientific*, *Biotech Innovations (BIC)*, *Novo Genomics*, *Genalive*, *SaudiVax*, *Lifera*), each with an original fictional spokesperson NPC, accurate public mission brief, stage, greeting, Live AI `systemPrompt`, 2–3 starter Q&As, offline keyword rules, and in-character fallback.
+- `src/types/startup.ts` *(edit)* — Add `CityId` (`'silicon_valley' | 'riyadh'`), Riyadh `ZoneId` values (`'olaya_cafe' | 'kacst_garage' | 'kafd_strip' | 'king_fahd_metro'`), and real-world `StartupStage` values (`'Early Stage' | 'Growth' | 'National Anchor' | 'Foundation'`).
+- `src/game/map/cityMap.ts` — Shared `CityMapDefinition` interface, transit stop spec, walkability factory, and city registry (`getCityMap(cityId)`).
+- `src/game/map/valleyMapData.ts` *(edit)* — Export Silicon Valley as a `CityMapDefinition` including the interactive Caltrain / Airport Shuttle transit stop.
+- `src/game/map/riyadhMapData.ts` — Dedicated `60×40` Riyadh map definition (Al Olaya / Diriyah Café Courtyard, KACST & The Garage Bio-Innovation Hub, KAFD Biotech Strip, King Fahd Blvd & Riyadh Metro Plaza + interactive Riyadh Metro / Airport Shuttle stop).
+- `src/game/art/palette.ts`, `src/game/art/tilesetGenerator.ts`, `src/game/art/propGenerator.ts`, `src/game/art/spriteGenerator.ts` *(edit)* — Add sunlit Riyadh desert-modern palette tokens, Najdi sandstone & KAFD faceted glass tiles, date palms, Arabic coffee stand, Riyadh food truck, Riyadh Metro car, Airport Shuttle sign, and 7 Riyadh representative NPC sprite variants (thobe/ghutra, abaya/business attire, lab coats).
+- `src/game/map/valleyRenderer.ts` *(edit)* — Render any `CityMapDefinition` polymorphically (ground, buildings, shadows, props, tabletops, wall decor).
+- `src/data/startupLoader.ts` *(edit)* — Load and validate both `/data/startups.json` (against Silicon Valley walkability) and `/data/riyadh-startups.json` (against Riyadh walkability) cleanly per city.
+- `src/game/entities/TransitStop.ts` — Interactive transit zone/sign entity (Caltrain Airport Shuttle ↔ Riyadh Metro Airport Shuttle) with proximity/tap prompt (`Press E or Click to fly to Riyadh` / `Tap to fly to Silicon Valley`).
+- `src/game/scenes/TravelScene.ts` — Crisp ~1s pixel-art flight banner transition (`Flying to Riyadh...` / `Flying to Silicon Valley...`) between cities.
+- `src/game/scenes/BootScene.ts` *(edit)* — Load startup rosters for both cities into `registry` and initialize per-city visited session state (`visitedByCity`).
+- `src/game/scenes/TitleScene.ts` *(edit)* — Add a `Silicon Valley` / `Riyadh` destination toggle alongside Male/Female avatar selection, live-updating the sunny pixel backdrop preview (responsive on both desktop and mobile).
+- `src/game/scenes/WorldScene.ts` *(edit)* — Accept `cityId`, render active `CityMapDefinition` + its 7 organizations + `TransitStop`, persist visited IDs in `registry` across flights, and launch `TravelScene` when triggered from the HUD or transit stop.
+- `src/game/scenes/HudScene.ts` *(edit)* — Show active city + zone name, per-city `Met X / 7` counter, and a clickable/tappable **`Fly to [Other City]`** button (showing total `X / 14` progress, responsive on mobile).
+- `src/ui/ConversationOverlay.ts` & `src/styles/main.css` *(edit)* — Dynamically render `Valley spot` vs. `Riyadh spot`, style the new stage pills (`Early Stage`, `Growth`, `National Anchor`, `Foundation`), and pass city context cleanly into `chatService` / `offlineResponder`.
+- `src/chat/offlineResponder.ts` *(edit)* — Ensure global topic matchers support Riyadh-specific terms (e.g., Vision 2030, SFDA, KAFD, KACST, Riyadh, genomics, biomanufacturing) cleanly alongside Silicon Valley terms.
+- `README.md` *(edit)* — Document both Silicon Valley and Riyadh exploration, dual-city travel, and customizing `public/data/riyadh-startups.json`.
+
+### Dependencies
+- Milestone 5 complete (so Riyadh inherits Vercel deployment and mobile/touch layouts automatically).
+
+### Manual Verification Checks
+- [ ] `npm run typecheck` and `npm run build` pass cleanly with zero TypeScript errors or console warnings across both cities' JSON datasets.
+- [ ] **Title Screen City Picker:** Toggling between **Silicon Valley** and **Riyadh** updates the live pixel backdrop immediately and spawns the chosen Male/Female avatar in the selected city (on both desktop `1280×720` and mobile `390×844`).
+- [ ] **Riyadh District & 7 Organizations:** All 4 Riyadh zones render crisply with accurate collisions and A* pathing; all 7 real organizations (*Nuqta Genomics*, *Nawah Scientific*, *BIC*, *Novo Genomics*, *Genalive*, *SaudiVax*, *Lifera*) spawn in their assigned zones with distinct sprites, accurate stage pills, `Riyadh spot` Info Card label, and grounded Live AI + Offline Mode Q&A in English.
+- [ ] **Dual-City Flight Travel & State Persistence:** Flying Silicon Valley → Riyadh → Silicon Valley via both the HUD `Fly to ...` button and the interactive transit stop plays the ~1s flight banner, preserves avatar gender and visited checkmarks/counts in both cities (`X / 7` per city, `X / 14` combined), and locks/unlocks input cleanly without camera glitches.
+- [ ] **Regression Check:** Silicon Valley map, all 7 original Silicon Valley startups, Vercel `/api/chat` proxy, and mobile stacked conversation layout all continue working without regressions.
