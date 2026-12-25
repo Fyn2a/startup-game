@@ -245,6 +245,7 @@ body {
   padding: 0.8em 1em;
   overflow-y: auto;
   overscroll-behavior: contain;
+  scroll-behavior: smooth;
   background: var(--surface-deep);
 }
 
@@ -277,6 +278,40 @@ body {
 
 .from-user .chat-bubble {
   background: #ddf6fa;
+}
+
+/* Three square pixels that hop in turn while the founder thinks. */
+.chat-typing {
+  display: flex;
+  gap: 6px;
+  width: max-content;
+  padding: 0.85em 0.9em 0.75em;
+}
+
+.chat-typing span {
+  width: 6px;
+  height: 6px;
+  background: var(--ink-soft);
+  animation: typing-hop 900ms step-end infinite;
+}
+
+.chat-typing span:nth-child(2) {
+  animation-delay: 150ms;
+}
+
+.chat-typing span:nth-child(3) {
+  animation-delay: 300ms;
+}
+
+@keyframes typing-hop {
+  0% {
+    transform: translateY(-4px);
+  }
+
+  25%,
+  100% {
+    transform: none;
+  }
 }
 
 .chat-chips {
@@ -343,7 +378,12 @@ body {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .conversation {
+  .conversation,
+  .chat-typing span {
     animation: none;
+  }
+
+  .chat-log {
+    scroll-behavior: auto;
   }
 }

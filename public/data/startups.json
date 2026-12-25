@@ -35,6 +35,10 @@
     ],
     "offlineTopics": [
       {
+        "keywords": ["fda", "approved", "approval", "clinical", "diagnostic", "diagnostics", "diagnosis", "patient", "patients", "medical", "hospital", "hospitals"],
+        "response": "The robot is for research use only. It isn't for clinical or diagnostic work, so patient samples are off the menu. We'd rather be honest about that than sorry."
+      },
+      {
         "keywords": ["money", "make money", "business model", "pricing", "price", "cost", "revenue", "sell", "subscription"],
         "response": "The robot will sell for $1,900, and the parts cost us about $700. There's an optional protocol library for $25 a month, so labs can share routines. We'd like to make money the boring way, by selling a thing for more than it costs."
       },
@@ -112,6 +116,10 @@
       }
     ],
     "offlineTopics": [
+      {
+        "keywords": ["probiotic", "probiotics", "health", "healthy", "gut", "digestion", "medical"],
+        "response": "It's not a probiotic. Roasting kills the microbes, and we don't make any health claims. What they leave behind is flavor, and that's the whole point."
+      },
       {
         "keywords": ["money", "make money", "business model", "pricing", "price", "cost", "revenue", "sell", "packets"],
         "response": "Farmers will buy culture packets at $60 each, and one packet covers about 500 kilograms of cherries. During pilots they're free. For now we sell the pilot coffee here at $18 a bag, so yes, I'm also the cashier."
@@ -191,6 +199,10 @@
     ],
     "offlineTopics": [
       {
+        "keywords": ["medicine", "medicines", "drug", "drugs", "therapy", "patient", "patients", "medical", "fda", "safe", "safety", "guarantee", "guaranteed"],
+        "response": "Nothing we make is a medicine. Our customers work on research enzymes and lab reagents. And a prediction is a ranking, not a guarantee, which is why we still test picks in the lab."
+      },
+      {
         "keywords": ["money", "make money", "business model", "pricing", "price", "cost", "revenue", "subscription", "sell"],
         "response": "It's $1,500 a month per team for the software, plus $90 for each design we test in the lab. With 5 paying teams, that's about $7,500 a month in subscriptions. The testing also teaches the model, so I like that part twice."
       },
@@ -207,7 +219,7 @@
         "response": "We raised a $3.2 million seed from a small seed fund and a few angels. The plan makes it last about 20 months. I do that math on the whiteboard a lot, which is motivating or terrifying depending on the day."
       },
       {
-        "keywords": ["customers", "customer", "traction", "users", "clients", "sales", "growth", "enzymes", "reagents"],
+        "keywords": ["customers", "customer", "paying team", "paying teams", "traction", "users", "clients", "sales", "growth", "enzymes", "reagents"],
         "response": "We have 5 paying teams, working on research enzymes and lab reagents. They bring a long list of designs, and we help them decide what to make first. A batch of 96 takes us about 5 days once the DNA arrives."
       },
       {
@@ -268,6 +280,14 @@
       }
     ],
     "offlineTopics": [
+      {
+        "keywords": ["privacy", "private", "boss", "manager", "managers", "data", "reading", "readings", "tracking", "spy", "spying", "surveillance"],
+        "response": "Your readings belong to you. Managers only see break trends for the whole group, never one person's numbers. If workers don't trust the patch, they'll peel it off."
+      },
+      {
+        "keywords": ["blood", "blood sodium", "diagnose", "diagnosis", "diagnostic", "medical", "heatstroke", "heat stroke", "dizzy", "sick", "ill", "illness", "safe", "safety"],
+        "response": "The patch can't diagnose, treat or prevent anything, and sweat sodium isn't the same as blood sodium. It's a nudge to drink and rest. If you ever feel ill in the heat, stop, cool down and get medical help. Don't wait for a patch to tell you."
+      },
       {
         "keywords": ["money", "make money", "business model", "pricing", "price", "cost", "revenue", "subscription", "sell"],
         "response": "Employers pay, and workers don't. The reusable puck is $45, patches are $2.50 each, and the app is $12 per worker per month. One patch is meant to cover a 10-hour shift."
@@ -347,6 +367,10 @@
     ],
     "offlineTopics": [
       {
+        "keywords": ["medicine", "medicines", "patient", "patients", "drug", "drugs", "therapy", "clinical", "medical", "fda"],
+        "response": "Medicine is a different harbor. Our customers make research proteins and industrial enzymes, and nothing from our machines is ready for use in patients."
+      },
+      {
         "keywords": ["money", "make money", "business model", "pricing", "price", "cost", "lease", "revenue", "cartridges", "sell"],
         "response": "It's a lease plus supplies. A machine is $6,500 a month and each run uses a $900 cartridge. With 19 machines out, leases bring in about $123,500 a month."
       },
@@ -425,6 +449,10 @@
     ],
     "offlineTopics": [
       {
+        "keywords": ["diagnostic", "diagnostics", "diagnosis", "diagnose", "consumer", "consumers", "myself", "for me", "my telomeres", "test me", "at home"],
+        "response": "TeloMap is for research use only. It isn't a diagnostic test, and we don't sell it to consumers. For questions about your own health, please talk to your doctor."
+      },
+      {
         "keywords": ["money", "make money", "business model", "price", "cost", "revenue", "funding", "investors", "raised", "series b"],
         "response": "We sell TeloMap to research groups at $140 per sample, which brought in about $3.6 million last year. That covers a small part of our research spending. Investors cover the rest, and we've raised $95 million in total, including a $62 million Series B."
       },
@@ -453,7 +481,7 @@
         "response": "I trained as a blood doctor. I once cared for a family whose bone marrow failure took years to explain, and I couldn't leave the question alone. The Bay Area had the sequencing experts, and investors willing to wait."
       },
       {
-        "keywords": ["future", "roadmap", "plan", "plans", "next", "trial", "trials", "drug", "treatment", "aglet"],
+        "keywords": ["future", "roadmap", "plan", "plans", "next", "trial", "trials", "drug", "treatment", "aglet", "human", "humans", "patient", "patients", "approved"],
         "response": "The Aglet program is our early drug project. It aims to protect the RNA part of telomerase, and so far it's been tested only in cells and mice. We hope to ask regulators about a first human trial in about 18 months, if the safety work supports it."
       },
       {
@@ -502,6 +530,10 @@
       }
     ],
     "offlineTopics": [
+      {
+        "keywords": ["human", "humans", "patient", "patients", "person", "in people", "clinical", "preclinical", "medicine", "fda", "approved"],
+        "response": "Everything we do is preclinical research, and no CapsidCloud shell has been used in a person. Results in cells and mice often don't carry over to people. Shipping to a mouse is the easy delivery."
+      },
       {
         "keywords": ["money", "make money", "business model", "price", "cost", "revenue", "funding", "investors", "raised", "series a"],
         "response": "The platform is $180,000 a year and a full screening project is $250,000, so 7 customers bring in about $1.26 million a year in platform fees. We've also raised $29 million, including a $24 million Series A. A lot of that goes to the lab, because biology won't autoscale."
