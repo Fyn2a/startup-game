@@ -1,13 +1,13 @@
 # Silicon Valley Biotech Explorer
 
-A 2D pixel-art game for the browser. Stroll through a sunny slice of Silicon Valley, meet the founders of seven fictional biotech startups, and ask them anything.
+A 2D pixel-art game for the browser. Stroll through a sunny slice of Silicon Valley and meet the founders of seven fictional biotech startups, then fly to Riyadh and learn about seven real Saudi biotech organizations. Ask them anything.
 
-- A walkable 60 × 40 tile map with four zones, drawn entirely in code (no image files)
+- Two walkable 60 × 40 tile maps with four zones each, drawn entirely in code (no image files)
 - Two avatars, keyboard movement and click-to-move with A* pathfinding
 - One-on-one conversations with a camera zoom, a startup info card and a Q&A chat
 - Works out of the box in **Offline Mode**; add an API key for **Live AI** replies
 - Plays on phones and tablets too, and deploys to Vercel as is
-- All startups live in one JSON file
+- All startups live in two JSON files, one per city
 
 Built with Phaser 3, TypeScript and Vite.
 
@@ -33,19 +33,33 @@ Open the address that Vite prints, usually http://localhost:5173.
 
 | Action | Keyboard and mouse | Touch |
 | --- | --- | --- |
+| Choose a city | Click it, or `↑` / `↓` | Tap it |
 | Choose an avatar | Click a card, or `←` / `→` | Tap a card |
 | Walk | `WASD` or arrow keys | |
 | Walk to a spot | Click it | Tap it |
 | Talk to a founder | Click them, or press `E` / `Space` nearby | Tap them |
+| Fly to the other city | Click **Fly to …** at the top, or the airport shuttle sign (or press `E` / `Space` next to it) | Tap either one |
 | Leave a conversation | `Esc` or **Back to World** | **Back** |
 
 On screens narrower than 820 pixels, the conversation opens below the two speakers. Tap **Details** to unfold the startup info card, and swipe the starter questions sideways to see them all.
+
+## The two cities
+
+| | Silicon Valley | Riyadh |
+| --- | --- | --- |
+| Zones | Palo Alto Coffee Patio, Startup Garage & Bio-Co-working Hub, Sand Hill Road Office Strip, Bay Area Streets | Al Olaya / Diriyah Café Courtyard, KACST & The Garage Bio-Innovation Hub, KAFD Biotech Strip, King Fahd Blvd & Riyadh Metro Plaza |
+| Who you meet | 7 fictional startups | KaRama Bio, NanoPalm, Biotech Innovations (BIC), Novo Genomics, Genalive, CamelX and Lifera |
+| Shuttle sign | Caltrain platform | Riyadh Metro platform |
+
+Pick the first city on the title screen. A flight takes about a second and keeps your avatar and the founders you have met: the bar at the top counts them for the current city, and the travel button for both. Reloading the page starts over.
+
+**The organizations in Riyadh are real, but the people are not.** Each speaker is a fictional guide who says so, works from public information (last checked in December 2026), and does not speak for the organization. Their places on the map are not real addresses.
 
 ## Chat modes
 
 The badge in the chat header shows the current mode.
 
-**Offline Mode** needs no setup. Founders answer starter questions with written replies and match other questions to topics and facts from `startups.json`.
+**Offline Mode** needs no setup. Founders answer starter questions with written replies and match other questions to topics and facts from the startup data.
 
 **Live AI** sends questions to any OpenAI-compatible API. Copy `.env.example` to `.env`, fill it in, and restart the server:
 
@@ -89,19 +103,21 @@ Anyone who can open the site can use up your key's quota. Set a spending limit w
 
 ## Customizing the startups
 
-Edit `public/data/startups.json` and reload the page. To add a startup, copy an existing entry and change it. Entries with mistakes are skipped, and the browser console says what is wrong.
+Edit `public/data/startups.json` for Silicon Valley or `public/data/riyadh-startups.json` for Riyadh, and reload the page. Both files have the same format. To add a startup, copy an existing entry and change it. Entries with mistakes are skipped, and the browser console says what is wrong.
 
 | Field | Notes |
 | --- | --- |
 | `id` | Unique |
 | `companyName`, `oneLinePitch`, `industry`, `valleySpot`, `teamSize`, `keyProblem` | Shown on the info card and used in offline answers |
-| `stage` | `Garage/Bootstrapped`, `Seed`, `Series A` or `Series B` |
-| `zoneId` | `coffee_patio`, `garage_coworking`, `sand_hill` or `bay_streets` |
-| `founder` | `name`, `role`, `spriteVariant`, `facing` (`down`, `up`, `left`, `right`), and `tileX` / `tileY`: a free, walkable tile with another one beside it. `spriteVariant` is `maya`, `devon`, `priya`, `mateo`, `elena`, `marcus` or `hannah` |
+| `stage` | `Garage/Bootstrapped`, `Seed`, `Series A`, `Series B`, `Early Stage`, `Growth`, `National Anchor` or `Foundation` |
+| `zoneId` | Silicon Valley: `coffee_patio`, `garage_coworking`, `sand_hill` or `bay_streets`. Riyadh: `olaya_cafe`, `kacst_garage`, `kafd_strip` or `king_fahd_metro` |
+| `founder` | `name`, `role`, `spriteVariant`, `facing` (`down`, `up`, `left`, `right`), and `tileX` / `tileY`: a free, walkable tile with another one beside it. `spriteVariant` is `maya`, `devon`, `priya`, `mateo`, `elena`, `marcus`, `hannah`, `tariq`, `layla`, `omar`, `nora`, `faisal`, `reem` or `khalid` |
 | `greeting` | Opens every conversation |
 | `systemPrompt` | Personality, facts and rules for Live AI, up to 12,000 characters |
 | `starterQuestions` | 2 or 3 of `{ question, offlineAnswer }` |
 | `offlineTopics` | `{ keywords, response }`; the topic whose keywords match a question best answers it |
 | `offlineFallback` | Said when nothing matches |
 
-Including the keywords `money`, `funding`, `science`, `team`, `customers`, `competition`, `challenge`, `origin`, `future` and `fun` in your topics also makes them match common synonyms, such as "profit" for `money`.
+Including the keywords `money`, `funding`, `science`, `team`, `customers`, `competition`, `challenge`, `origin`, `future` and `fun` in your topics also makes them match common synonyms, such as "profit" for `money`. So do `vision 2030`, `sfda`, `riyadh`, `genomics` and `biomanufacturing`. Without such topics, organizations in Riyadh answer those questions with general facts.
+
+When you write about a real organization, stick to public facts, and tell the `systemPrompt` not to invent financials or speak for real people.

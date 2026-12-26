@@ -1,5 +1,11 @@
-export type StartupStage = 'Garage/Bootstrapped' | 'Seed' | 'Series A' | 'Series B';
-export type ZoneId = 'coffee_patio' | 'garage_coworking' | 'sand_hill' | 'bay_streets';
+export type CityId = 'silicon_valley' | 'riyadh';
+export type StartupStage =
+  | 'Garage/Bootstrapped' | 'Seed' | 'Series A' | 'Series B'
+  // For the real organizations in Riyadh
+  | 'Early Stage' | 'Growth' | 'National Anchor' | 'Foundation';
+export type ZoneId =
+  | 'coffee_patio' | 'garage_coworking' | 'sand_hill' | 'bay_streets'
+  | 'olaya_cafe' | 'kacst_garage' | 'kafd_strip' | 'king_fahd_metro';
 export type AvatarGender = 'male' | 'female';
 export type Facing = 'down' | 'up' | 'left' | 'right';
 
@@ -24,11 +30,13 @@ export interface FounderProfile {
 }
 
 export interface StartupProfile {
+  /** Not in the JSON: set by the loader, from the file the entry is in. */
+  cityId: CityId;
   id: string;
   companyName: string;
   oneLinePitch: string;
   industry: string;
-  /** Human-readable location, e.g. "Startup Garage". */
+  /** Human-readable location in either city, e.g. "Startup Garage". */
   valleySpot: string;
   zoneId: ZoneId;
   stage: StartupStage;

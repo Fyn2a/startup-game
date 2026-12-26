@@ -1,4 +1,5 @@
 import { gameEvents } from '../game/events';
+import { getCityMap } from '../game/map/cityMap';
 import { isTouchDevice } from '../game/ui';
 import type { ChatMessage, StartupProfile, StartupStage } from '../types/startup';
 
@@ -20,6 +21,10 @@ const STAGE_CLASSES: Record<StartupStage, string> = {
   Seed: 'stage-seed',
   'Series A': 'stage-series-a',
   'Series B': 'stage-series-b',
+  'Early Stage': 'stage-early',
+  Growth: 'stage-growth',
+  'National Anchor': 'stage-anchor',
+  Foundation: 'stage-foundation',
 };
 
 /** Browser toolbars cover less of the page than this, on-screen keyboards more. In pixels. */
@@ -49,6 +54,7 @@ export class ConversationOverlay {
   private readonly stage = el('span', 'stage-pill');
   private readonly pitch = el('p', 'info-pitch');
   private readonly industry = el('dd');
+  private readonly spotLabel = el('dt');
   private readonly spot = el('dd');
   private readonly teamSize = el('dd');
   private readonly problem = el('dd');
@@ -91,13 +97,13 @@ export class ConversationOverlay {
   }
 
   private build(): void {
-    const fact = (label: string, value: HTMLElement, className = ''): HTMLElement =>
-      el('div', className, el('dt', '', label), value);
+    const fact = (label: string | HTMLElement, value: HTMLElement, className = ''): HTMLElement =>
+      el('div', className, typeof label === 'string' ? el('dt', '', label) : label, value);
     const details = el('div', 'info-details',
       this.pitch,
       el('dl', 'info-facts',
         fact('Industry', this.industry),
-        fact('Valley spot', this.spot),
+        fact(this.spotLabel, this.spot),
         fact('Team size', this.teamSize),
         fact('Problem they solve', this.problem, 'info-problem'),
       ),
@@ -164,6 +170,7 @@ export class ConversationOverlay {
     this.stage.className = `stage-pill ${STAGE_CLASSES[startup.stage]}`;
     this.pitch.textContent = startup.oneLinePitch;
     this.industry.textContent = startup.industry;
+    this.spotLabel.textContent = getCityMap(startup.cityId).spotLabel;
     this.spot.textContent = startup.valleySpot;
     this.teamSize.textContent = startup.teamSize;
     this.problem.textContent = startup.keyProblem;

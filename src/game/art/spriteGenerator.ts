@@ -13,8 +13,9 @@ type Pose = 'stand' | 'breathe' | 'step-a' | 'step-b';
 const PLAYER_POSES: readonly Pose[] = ['stand', 'step-a', 'step-b'];
 const FOUNDER_POSES: readonly Pose[] = ['stand', 'breathe'];
 
-type Hair = 'short' | 'curly' | 'buzz' | 'bob' | 'long' | 'ponytail' | 'bun';
-type Outfit = 'tee' | 'hoodie' | 'labcoat' | 'blazer' | 'apron';
+/** The last two are headwear, in the hair colours: a headscarf held by a black cord, and a hijab. */
+type Hair = 'short' | 'curly' | 'buzz' | 'bob' | 'long' | 'ponytail' | 'bun' | 'ghutra' | 'hijab';
+type Outfit = 'tee' | 'hoodie' | 'labcoat' | 'blazer' | 'apron' | 'thobe';
 
 interface Look {
   skin: string;
@@ -28,12 +29,21 @@ interface Look {
   accent: string;
   legs: string;
   shoes: string;
+  /** Ankle-length garment that covers the legs: a thobe or an abaya. */
+  robe?: string;
   glasses?: boolean;
   beard?: boolean;
+  /** For when the hair colours belong to headwear. */
+  beardColor?: string;
 }
 
 const SKIN = { fair: '#F6D3B3', light: '#EDBE94', tan: '#D69E6E', brown: '#A9713F', deep: '#7C4E2D' } as const;
 const BLACK_HAIR = { hairColor: '#2B2A3A', hairLight: '#474560' } as const;
+/** Red-and-white checks, and the plain white kind. */
+const SHEMAGH = { hairColor: '#F7F3EC', hairLight: '#C8433B' } as const;
+const WHITE_GHUTRA = { hairColor: '#F7F7F4', hairLight: '#D3D8DE' } as const;
+const DARK_BEARD = '#3A3035';
+const THOBE = '#F4F2EC';
 const DENIM = '#3F5D8C';
 const KHAKI = '#B79B6C';
 
@@ -48,7 +58,7 @@ const PLAYER_LOOKS: Record<AvatarGender, Look> = {
   },
 };
 
-/** Keys are the `founder.spriteVariant` values available to startups.json. */
+/** Keys are the `founder.spriteVariant` values available to startups.json and riyadh-startups.json. */
 const FOUNDER_LOOKS: Record<string, Look> = {
   maya: {
     skin: SKIN.fair, hair: 'bun', ...BLACK_HAIR, outfit: 'labcoat', glasses: true,
@@ -79,6 +89,35 @@ const FOUNDER_LOOKS: Record<string, Look> = {
     skin: SKIN.fair, hair: 'bob', ...BLACK_HAIR, outfit: 'labcoat',
     top: P.white, topDark: P.steel, accent: P.cobalt, legs: P.charcoal, shoes: P.gold,
   },
+  // Riyadh
+  tariq: {
+    skin: SKIN.tan, hair: 'ghutra', ...SHEMAGH, outfit: 'thobe', beard: true, beardColor: DARK_BEARD,
+    top: THOBE, topDark: P.steel, accent: P.steelDark, legs: THOBE, robe: THOBE, shoes: P.coffee,
+  },
+  layla: {
+    skin: SKIN.light, hair: 'hijab', hairColor: '#2F8F8A', hairLight: '#55B3AC', outfit: 'labcoat', glasses: true,
+    top: P.white, topDark: P.steel, accent: '#2F8F8A', legs: P.charcoal, shoes: P.charcoal,
+  },
+  omar: {
+    skin: SKIN.brown, hair: 'short', ...BLACK_HAIR, outfit: 'labcoat', beard: true, beardColor: DARK_BEARD,
+    top: P.white, topDark: P.steel, accent: P.metroBlue, legs: KHAKI, shoes: P.coffee,
+  },
+  nora: {
+    skin: SKIN.light, hair: 'hijab', hairColor: '#E3D3BA', hairLight: '#F5EBDA', outfit: 'blazer',
+    top: '#7A3E5C', topDark: '#5B2C44', accent: P.ivory, legs: P.charcoal, robe: '#7A3E5C', shoes: P.gold,
+  },
+  faisal: {
+    skin: SKIN.tan, hair: 'short', ...BLACK_HAIR, outfit: 'labcoat', glasses: true,
+    top: P.white, topDark: P.steel, accent: THOBE, legs: THOBE, robe: '#D9CDB6', shoes: P.woodDark,
+  },
+  reem: {
+    skin: SKIN.fair, hair: 'long', hairColor: '#3B2620', hairLight: '#6A4537', outfit: 'blazer',
+    top: P.charcoal, topDark: P.interior, accent: P.saudiEmerald, legs: P.charcoal, robe: P.charcoal, shoes: P.gold,
+  },
+  khalid: {
+    skin: SKIN.tan, hair: 'ghutra', ...WHITE_GHUTRA, outfit: 'blazer', beard: true, beardColor: '#8E9099',
+    top: '#5A4030', topDark: P.goldDark, accent: THOBE, legs: THOBE, robe: THOBE, shoes: P.outline,
+  },
 };
 const FALLBACK_VARIANT = 'maya';
 
@@ -99,6 +138,15 @@ const roundBox = (r: Pen, x: number, y: number, w: number, h: number, color: str
 };
 
 function drawLegs(r: Pen, look: Look, pose: Pose, side: boolean): void {
+  if (look.robe) {
+    const [x, w] = side ? [5, 7] : [4, 8];
+    r(x, 17, w, 7, P.outline);
+    r(x + 1, 17, w - 2, 5, look.robe);
+    r(x + Math.floor(w / 2), 18, 1, 4, look.topDark);
+    r(x + 1, 22, side ? 3 : 2, 1, look.shoes);
+    if (!side) r(x + w - 3, 22, 2, 1, look.shoes);
+    return;
+  }
   const leg = (x: number, bottom: number): void => {
     r(x, 17, 4, bottom - 17, P.outline);
     r(x + 1, 17, 2, bottom - 19, look.legs);
@@ -150,6 +198,11 @@ function drawTorso(r: Pen, look: Look, pose: Pose, y: number, back: boolean): vo
     r(5, y + 1, 6, 1, topDark);
     r(6, y + 2, 1, 2, accent);
     r(9, y + 2, 1, 2, accent);
+  } else if (outfit === 'thobe') {
+    // Collar, placket and breast pocket
+    r(6, y + 1, 4, 1, accent);
+    r(8, y + 2, 1, 4, topDark);
+    r(10, y + 3, 1, 1, accent);
   } else {
     r(7, y + 3, 2, 2, accent);
   }
@@ -189,13 +242,88 @@ function drawBun(r: Pen, { hairColor, hairLight }: Look, x: number, y: number): 
 /** How far hair hangs below the top of the head, or 0 when it stays above the ears. */
 const hairLength = (hair: Hair): number => (hair === 'long' ? 13 : hair === 'bob' ? 10 : 0);
 
+const isHeadwear = (hair: Hair): boolean => hair === 'ghutra' || hair === 'hijab';
+
+/** Beard along the jaw, seen from the front. */
+function drawBeard(r: Pen, { beardColor, hairLight }: Look, y: number): void {
+  const color = beardColor ?? hairLight;
+  r(4, y + 8, 1, 1, color);
+  r(11, y + 8, 1, 1, color);
+  r(4, y + 9, 8, 1, color);
+}
+
+/** The cord around a ghutra, and its pattern: small checks, or folds if it is plain. */
+function drawGhutraDetails(r: Pen, { hairLight }: Look, x: number, y: number, w: number): void {
+  for (let i = 0; i < w; i += 2) r(x + i, y + 1, 1, 1, hairLight);
+  r(x, y + 3, w, 1, P.outline);
+}
+
+function drawHeadwearFront(r: Pen, look: Look, y: number): void {
+  const { hair, hairColor, hairLight } = look;
+  if (hair === 'hijab') {
+    r(4, y + 1, 8, 3, hairColor);
+    r(5, y + 1, 4, 1, hairLight);
+    for (const x of [3, 11]) r(x, y + 2, 2, 8, hairColor);
+    // Wrapped under the chin and over the shoulders
+    r(4, y + 9, 8, 3, hairColor);
+    r(5, y + 11, 6, 1, hairLight);
+    return;
+  }
+  for (const [edge, cloth] of [[1, 2], [14, 12]] as const) {
+    r(edge, y + 4, 1, 9, P.outline);
+    r(cloth, y + 2, 2, 11, hairColor);
+    r(cloth, y + 13, 2, 1, P.outline);
+    for (let row = 5; row < 13; row += 2) r(cloth + ((row - 5) / 2) % 2, y + row, 1, 1, hairLight);
+  }
+  r(3, y + 1, 10, 3, hairColor);
+  drawGhutraDetails(r, look, 3, y, 10);
+}
+
+function drawHeadwearBack(r: Pen, look: Look, y: number): void {
+  const { hair, hairColor, hairLight } = look;
+  if (hair === 'hijab') {
+    r(3, y + 2, 10, 10, hairColor);
+    r(4, y + 1, 8, 2, hairColor);
+    r(5, y + 1, 4, 1, hairLight);
+    r(6, y + 8, 5, 1, hairLight);
+    r(3, y + 12, 10, 1, P.outline);
+    return;
+  }
+  r(1, y + 4, 14, 10, P.outline);
+  r(2, y + 3, 12, 10, hairColor);
+  r(3, y + 1, 10, 3, hairColor);
+  for (let row = 5; row < 13; row += 2) {
+    for (let x = 2 + ((row - 5) / 2) % 2; x < 14; x += 2) r(x, y + row, 1, 1, hairLight);
+  }
+  drawGhutraDetails(r, look, 3, y, 10);
+}
+
+/** Facing left. */
+function drawHeadwearSide(r: Pen, look: Look, y: number): void {
+  const { hair, hairColor, hairLight } = look;
+  if (hair === 'hijab') {
+    r(4, y + 1, 8, 3, hairColor);
+    r(5, y + 1, 4, 1, hairLight);
+    r(8, y + 2, 5, 9, hairColor);
+    r(5, y + 9, 8, 3, hairColor);
+    r(7, y + 11, 5, 1, hairLight);
+    return;
+  }
+  r(14, y + 4, 1, 9, P.outline);
+  r(9, y + 2, 5, 11, hairColor);
+  r(9, y + 13, 5, 1, P.outline);
+  for (let row = 5; row < 13; row += 2) {
+    for (let x = 9 + ((row - 5) / 2) % 2; x < 14; x += 2) r(x, y + row, 1, 1, hairLight);
+  }
+  r(3, y + 1, 10, 3, hairColor);
+  drawGhutraDetails(r, look, 3, y, 10);
+}
+
 function drawHeadFront(r: Pen, look: Look, y: number): void {
   const { skin, hair, hairColor, hairLight } = look;
   roundBox(r, 3, y, 10, 11, skin);
   if (look.beard) {
-    r(4, y + 8, 1, 1, hairLight);
-    r(11, y + 8, 1, 1, hairLight);
-    r(4, y + 9, 8, 1, hairLight);
+    drawBeard(r, look, y);
   } else {
     r(5, y + 8, 1, 1, P.coral);
     r(10, y + 8, 1, 1, P.coral);
@@ -206,6 +334,10 @@ function drawHeadFront(r: Pen, look: Look, y: number): void {
     r(4, y + 5, 8, 1, P.outline);
     r(5, y + 6, 1, 2, P.glassLight);
     r(10, y + 6, 1, 2, P.glassLight);
+  }
+  if (isHeadwear(hair)) {
+    drawHeadwearFront(r, look, y);
+    return;
   }
 
   r(4, y + 1, 8, hair === 'buzz' ? 2 : 3, hairColor);
@@ -241,6 +373,10 @@ function drawHeadFront(r: Pen, look: Look, y: number): void {
 function drawHeadBack(r: Pen, look: Look, y: number): void {
   const { skin, hair, hairColor, hairLight } = look;
   roundBox(r, 3, y, 10, 11, skin);
+  if (isHeadwear(hair)) {
+    drawHeadwearBack(r, look, y);
+    return;
+  }
   r(4, y + 1, 8, hair === 'buzz' ? 6 : 8, hairColor);
   r(5, y + 1, 4, 1, hairLight);
   if (hair === 'curly') {
@@ -270,13 +406,17 @@ function drawHeadSide(r: Pen, look: Look, y: number): void {
   const { skin, hair, hairColor, hairLight } = look;
   roundBox(r, 3, y, 10, 11, skin);
   if (look.beard) {
-    r(4, y + 9, 6, 1, hairLight);
-    r(8, y + 7, 1, 2, hairLight);
+    r(4, y + 9, 6, 1, look.beardColor ?? hairLight);
+    r(8, y + 7, 1, 2, look.beardColor ?? hairLight);
   }
   r(5, y + 6, 1, 2, P.outline);
   if (look.glasses) {
     r(4, y + 5, 6, 1, P.outline);
     r(4, y + 6, 1, 2, P.glassLight);
+  }
+  if (isHeadwear(hair)) {
+    drawHeadwearSide(r, look, y);
+    return;
   }
   r(4, y + 1, 8, hair === 'buzz' ? 2 : 3, hairColor);
   r(9, y + 2, 3, hair === 'buzz' ? 4 : 6, hairColor);
@@ -341,7 +481,7 @@ const founderKey = (variant: string): string => `char-founder-${variant}`;
 /** Texture for a `founder.spriteVariant`, with a stand-in for names that do not exist. */
 export function founderTexture(variant: string): string {
   if (Object.hasOwn(FOUNDER_LOOKS, variant)) return founderKey(variant);
-  console.warn(`[startups.json] Unknown spriteVariant "${variant}"; using "${FALLBACK_VARIANT}". ` +
+  console.warn(`[startups] Unknown spriteVariant "${variant}"; using "${FALLBACK_VARIANT}". ` +
     `Available: ${Object.keys(FOUNDER_LOOKS).join(', ')}`);
   return founderKey(FALLBACK_VARIANT);
 }

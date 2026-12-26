@@ -415,10 +415,10 @@ To support both Silicon Valley and Riyadh cleanly without duplicating scene logi
 y=0 +----------------+----------------+------------------------------+
     | AL OLAYA /     |  OLAYA NORTH   |  KAFD BIOTECH STRIP          |
     | DIRIYAH CAFÉ   |  BOULEVARD     |  +--------+ +------+ +-----+ |
-    | [Qahwa Stand]  |  [Crosswalk]   |  |Genalive| |SVAX  | |Lifer| |
+    | [Qahwa Stand]  |  [Crosswalk]   |  |Genalive| |CamelX| |Lifer| |
     | (Date Palms &  |  [Date Palms]  |  |  Lab   | |Bio   | |Tower| |
     |  Courtyard)    |                |  |  *R5   | | *R6  | | *R7 | |
-    |   *R1 Nuqta    |                |  +--------+ +------+ +-----+ |
+    |   *R1 KaRama   |                |  +--------+ +------+ +-----+ |
 y=16+-----======-----+=====[  ]=======+=====[  ]======[  ]=====[  ]==+
     |              KING FAHD BOULEVARD (Date Palms, Shaded Benches)  |
     |   [Crosswalk]  <--- Player Spawn (x=22, y=19) ---> [Crosswalk] |
@@ -427,8 +427,8 @@ y=22+-----======-----+=====[  ]=======+==============================+
     | BIO-INNOVATION HUB              |  SPECIALTY FOOD TRUCK CORNER |
     | [Wet-Lab Wing]   [Incubator]    |  [Riyadh Bites & Coffee]     |
     | [Microscopes]    [Whiteboards]  |    *R4 Novo Genomics         |
-    | [Cloud-Lab Gear] [Lounges]      |  [Date Palms] [Shuttle Sign] |
-    |   *R2 Nawah       *R3 BIC       |  ==========================  |
+    | [Nano-Lab Gear]  [Lounges]      |  [Date Palms] [Shuttle Sign] |
+    |   *R2 NanoPalm    *R3 BIC       |  ==========================  |
     |                                 |  [ RIYADH METRO / SHUTTLE  ] |
 y=39+---------------------------------+------------------------------+
 ```
@@ -436,12 +436,12 @@ y=39+---------------------------------+------------------------------+
 ### Riyadh Biotech Roster (`public/data/riyadh-startups.json`)
 | # | Organization | Representative NPC | Stage | Riyadh Zone |
 | :-: | :--- | :--- | :--- | :--- |
-| **R1** | **Nuqta Genomics** | Tariq Al-Harbi *(Lead Bioinformatician)* | `Early Stage` | Al Olaya / Diriyah Café Courtyard |
-| **R2** | **Nawah Scientific** | Dr. Layla Mansour *(Cloud-Lab Director)* | `Growth` | KACST & The Garage Bio-Innovation Hub |
+| **R1** | **KaRama Bio** | Tariq Al-Harbi *(Pediatric Diagnostics Lead)* | `Early Stage` | Al Olaya / Diriyah Café Courtyard |
+| **R2** | **NanoPalm** | Dr. Layla Mansour *(Nanomedicine Scientist)* | `Early Stage` | KACST & The Garage Bio-Innovation Hub |
 | **R3** | **Biotech Innovations (BIC)** | Omar Al-Qahtani *(Clinical R&D Lead)* | `Early Stage` | KACST & The Garage Bio-Innovation Hub |
 | **R4** | **Novo Genomics** | Dr. Nora Al-Dosari *(Precision Genomics Specialist)* | `Growth` | King Fahd Blvd & Riyadh Metro Plaza |
 | **R5** | **Genalive** | Faisal Al-Otaibi *(Clinical Sequencing Lead)* | `Growth` | KAFD Biotech Strip |
-| **R6** | **SaudiVax (SVAX)** | Dr. Reem Al-Ghamdi *(Bioprocess Engineer)* | `Growth` | KAFD Biotech Strip |
+| **R6** | **CamelX** | Dr. Reem Al-Ghamdi *(Nanobody Research Scientist)* | `Early Stage` | KAFD Biotech Strip |
 | **R7** | **Lifera** | Khalid Al-Mutairi *(Biomanufacturing Strategy Lead)* | `National Anchor` | KAFD Biotech Strip |
 
 ### Dual-City Travel Flow (`TravelScene`)

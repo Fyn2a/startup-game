@@ -1,26 +1,29 @@
 import Phaser from 'phaser';
-import type { AvatarGender } from '../../types/startup';
+import type { AvatarGender, CityId } from '../../types/startup';
 import { P } from '../art/palette';
 import { CHAR_HEIGHT, CHAR_WIDTH, playerIdleFrame, playerTexture, walkAnim } from '../art/spriteGenerator';
-import { LOGO_KEY } from '../art/uiGenerator';
+import { logoTexture } from '../art/uiGenerator';
 import { DEPTH, TILE_SIZE } from '../constants';
-import { fitWorldCamera, renderValley } from '../map/valleyRenderer';
+import { CITY_IDS, getCityMap } from '../map/cityMap';
+import { fitWorldCamera, renderCity } from '../map/valleyRenderer';
 import { drawPanel, isTouchDevice, textStyle } from '../ui';
+import type { WorldData } from './WorldScene';
 
 const BACKDROP_ZOOM = 2;
-/** Tile in the middle of the backdrop: coffee patio to the left, Sand Hill Road to the right. */
-const BACKDROP_CENTRE = { x: 30, y: 11.5 } as const;
 
 /** Layout in screen pixels, relative to the middle of the screen. */
-const LOGO = { y: -238, scale: 8 } as const;
-const PANEL = { w: 460, h: 368, top: -130 } as const;
-const CARD = { w: 176, h: 186, gap: 20, top: -76 } as const;
-const BUTTON = { w: CARD.w * 2 + CARD.gap, h: 52, top: 132 } as const;
+const LOGO = { y: -232, scale: 8 } as const;
+const PANEL = { w: 460, h: 432, top: -146 } as const;
+/** Two halves side by side, one per city. */
+const CITY_TOGGLE = { w: 372, h: 48, top: -130 } as const;
+const HEADING_Y = -52;
+const CARD = { w: 176, h: 186, gap: 20, top: -26 } as const;
+const BUTTON = { w: CARD.w * 2 + CARD.gap, h: 52, top: 180 } as const;
 const SPRITE_SCALE = 6;
 /** Size that the whole layout needs, margins included; smaller windows shrink it. */
 const LAYOUT_WIDTH = 552;
 const LAYOUT_HEIGHT = 640;
-/** Extra height of the button's tap area, which phones shrink along with the layout. */
+/** Extra height of the buttons' tap areas, which phones shrink along with the layout. */
 const TOUCH_MARGIN = 20;
 
 const AVATARS: readonly { gender: AvatarGender; label: string }[] = [
@@ -35,10 +38,23 @@ interface AvatarCard {
   x: number;
 }
 
+interface CityTab {
+  city: CityId;
+  face: Phaser.GameObjects.Graphics;
+  text: Phaser.GameObjects.Text;
+  x: number;
+}
+
 export class TitleScene extends Phaser.Scene {
   private selected: AvatarGender = 'male';
   private hovered: AvatarGender | null = null;
   private cards: AvatarCard[] = [];
+  private city: CityId = 'silicon_valley';
+  private hoveredCity: CityId | null = null;
+  private cityTabs: CityTab[] = [];
+  private backdrop: Phaser.GameObjects.Group | null = null;
+  private logo!: Phaser.GameObjects.Image;
+  private buttonText!: Phaser.GameObjects.Text;
   private layout!: Phaser.GameObjects.Container;
   private texts: { text: Phaser.GameObjects.Text; size: number }[] = [];
 
@@ -48,21 +64,26 @@ export class TitleScene extends Phaser.Scene {
 
   create(): void {
     this.hovered = null;
+    this.hoveredCity = null;
     this.texts = [];
-    renderValley(this);
+    // The last one went with the scene's other objects, if there was one.
+    this.backdrop = null;
     this.layout = this.add.container(0, 0).setDepth(DEPTH.labels);
-    this.layout.add(this.add.image(0, LOGO.y, LOGO_KEY).setScale(LOGO.scale));
+    this.logo = this.add.image(0, LOGO.y, logoTexture(this.city)).setScale(LOGO.scale);
+    this.layout.add(this.logo);
 
     const panel = this.add.graphics();
     drawPanel(panel, -PANEL.w / 2, PANEL.top, PANEL.w, PANEL.h, { thickness: 3, shadow: 6 });
     this.layout.add([
       panel,
-      this.createText(0, PANEL.top + 28, 'Choose your explorer', 20),
+      this.createText(0, HEADING_Y, 'Choose your explorer', 20),
     ]);
+    this.cityTabs = CITY_IDS.map((city, i) => this.createCityTab(city, (i - 0.5) * (CITY_TOGGLE.w / CITY_IDS.length)));
     this.cards = AVATARS.map(({ gender, label }, i) =>
       this.createCard(gender, label, (i - 0.5) * (CARD.w + CARD.gap)));
     this.createButton();
     this.select(this.selected);
+    this.selectCity(this.city);
 
     this.setUpKeyboard();
     this.arrange();
@@ -90,6 +111,19 @@ export class TitleScene extends Phaser.Scene {
     return { gender, frame, sprite, x };
   }
 
+  private createCityTab(city: CityId, x: number): CityTab {
+    const { h, top } = CITY_TOGGLE;
+    const face = this.add.graphics();
+    const text = this.createText(x, top + h / 2, getCityMap(city).name, 17);
+    const hit = this.add.zone(x, top + h / 2, CITY_TOGGLE.w / CITY_IDS.length, isTouchDevice() ? h + TOUCH_MARGIN : h)
+      .setInteractive({ useHandCursor: true })
+      .on('pointerdown', () => this.selectCity(city))
+      .on('pointerover', () => this.hoverCity(city))
+      .on('pointerout', () => this.hoverCity(null));
+    this.layout.add([face, text, hit]);
+    return { city, face, text, x };
+  }
+
   private createButton(): void {
     const { w, h, top } = BUTTON;
     const face = this.add.graphics();
@@ -98,26 +132,63 @@ export class TitleScene extends Phaser.Scene {
       drawPanel(face, -w / 2, top, w, h, { fill: hovered ? P.gold : P.emerald, thickness: 3, shadow: 4 });
     };
     draw(false);
-    const text = this.createText(0, top + h / 2, 'Enter Silicon Valley', 20);
+    this.buttonText = this.createText(0, top + h / 2, '', 20);
     const touch = isTouchDevice();
     const hit = this.add.zone(0, top + h / 2, w, touch ? h + TOUCH_MARGIN : h).setInteractive({ useHandCursor: true })
       .on('pointerover', () => draw(true))
       .on('pointerout', () => draw(false))
       .on('pointerdown', () => this.enter());
     const hint = touch
-      ? this.createText(0, top + h + 28, 'Tap an explorer to choose', 17, P.charcoalLight)
+      ? this.createText(0, top + h + 28, 'Tap a city and an explorer', 17, P.charcoalLight)
       : this.createText(0, top + h + 26, 'Arrow keys to choose, Enter to start', 13, P.charcoalLight);
-    this.layout.add([face, text, hit, hint]);
+    this.layout.add([face, this.buttonText, hit, hint]);
   }
 
   private setUpKeyboard(): void {
     const { keyboard } = this.input;
     if (!keyboard) return;
     // addCapture stops Space and the arrows from scrolling the page.
-    keyboard.addCapture('SPACE,LEFT,RIGHT');
+    keyboard.addCapture('SPACE,LEFT,RIGHT,UP,DOWN');
     for (const key of ['LEFT', 'A']) keyboard.on(`keydown-${key}`, () => this.select('male'));
     for (const key of ['RIGHT', 'D']) keyboard.on(`keydown-${key}`, () => this.select('female'));
+    for (const key of ['UP', 'W', 'DOWN', 'S']) {
+      keyboard.on(`keydown-${key}`, () => this.selectCity(getCityMap(this.city).transitStop.destination));
+    }
     for (const key of ['ENTER', 'SPACE']) keyboard.on(`keydown-${key}`, () => this.enter());
+  }
+
+  private hoverCity(city: CityId | null): void {
+    this.hoveredCity = city;
+    this.drawCityTabs();
+  }
+
+  /** Swap the city behind the panel along with everything that names it. */
+  private selectCity(city: CityId): void {
+    if (this.backdrop && city === this.city) return;
+    this.city = city;
+    const map = getCityMap(city);
+    this.backdrop?.destroy(true);
+    this.backdrop = renderCity(this, map);
+    this.logo.setTexture(logoTexture(city));
+    this.buttonText.setText(`Enter ${map.name}`);
+    this.drawCityTabs();
+    this.arrange();
+  }
+
+  private drawCityTabs(): void {
+    const w = CITY_TOGGLE.w / CITY_IDS.length;
+    for (const { city, face, text, x } of this.cityTabs) {
+      const active = city === this.city;
+      const lit = active || city === this.hoveredCity;
+      face.clear();
+      drawPanel(face, x - w / 2, CITY_TOGGLE.top, w, CITY_TOGGLE.h, {
+        fill: active ? P.gold : P.ivoryDark,
+        border: lit ? P.outline : P.steelDark,
+        thickness: active ? 3 : 2,
+        shadow: active ? 4 : 0,
+      });
+      text.setAlpha(lit ? 1 : 0.7);
+    }
   }
 
   private hover(gender: AvatarGender | null): void {
@@ -151,7 +222,8 @@ export class TitleScene extends Phaser.Scene {
     fitWorldCamera(this, BACKDROP_ZOOM);
     const camera = this.cameras.main;
     const { width, height } = this.scale;
-    camera.centerOn(BACKDROP_CENTRE.x * TILE_SIZE, BACKDROP_CENTRE.y * TILE_SIZE);
+    const { backdropCentre } = getCityMap(this.city);
+    camera.centerOn(backdropCentre.x * TILE_SIZE, backdropCentre.y * TILE_SIZE);
     camera.setScroll(Math.round(camera.clampX(camera.scrollX)), Math.round(camera.clampY(camera.scrollY)));
     const scale = Math.min(1, width / LAYOUT_WIDTH, height / LAYOUT_HEIGHT);
     // Shrinking drawn text would garble it, so it is drawn at its final size instead.
@@ -163,7 +235,8 @@ export class TitleScene extends Phaser.Scene {
   }
 
   private enter(): void {
-    this.scene.start('WorldScene', { avatar: this.selected });
+    const world: WorldData = { avatar: this.selected, city: this.city };
+    this.scene.start('WorldScene', world);
   }
 }
 

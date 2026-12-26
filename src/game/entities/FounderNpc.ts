@@ -1,11 +1,11 @@
 import Phaser from 'phaser';
 import type { Facing, StartupProfile } from '../../types/startup';
-import { P } from '../art/palette';
 import { CHAR_HEIGHT, CHAR_WIDTH, founderTexture, idleAnim } from '../art/spriteGenerator';
 import { CHECK_BADGE_KEY } from '../art/uiGenerator';
 import { DEPTH, TILE_SIZE } from '../constants';
 import type { Tile } from '../map/pathfinder';
-import { drawPanel, isTouchDevice, textStyle } from '../ui';
+import { isTouchDevice } from '../ui';
+import { Nameplate } from './Nameplate';
 import { facingAlong } from './Player';
 
 /** How close the player must be to start talking, in world pixels. */
@@ -18,9 +18,7 @@ const BADGE_SCALE = 2;
 
 export class FounderNpc extends Phaser.GameObjects.Sprite {
   readonly tile: Tile;
-  /** Laid out in screen pixels and scaled down by the camera zoom, so text stays sharp. */
-  private readonly label: Phaser.GameObjects.Container;
-  private readonly prompt: Phaser.GameObjects.Container;
+  private readonly nameplate: Nameplate;
   private readonly badge: Phaser.GameObjects.Image;
 
   constructor(scene: Phaser.Scene, readonly profile: StartupProfile, solids: Phaser.Physics.Arcade.StaticGroup) {
@@ -41,33 +39,19 @@ export class FounderNpc extends Phaser.GameObjects.Sprite {
     // Kept inside the tile, which the pathfinder treats as blocked.
     solids.add(scene.add.zone(centreX, groundLine - 6, 12, 10));
 
-    const name = scene.add.text(0, 0, profile.companyName, textStyle(14, P.white)).setOrigin(0.5, 0);
-    const person = scene.add.text(0, 0, founder.name, textStyle(11, P.steelLight)).setOrigin(0.5, 0);
-    const width = Math.ceil(Math.max(name.width, person.width)) + 14;
-    const height = name.height + person.height + 5;
-    name.setY(-height + 3);
-    person.setY(-height + 2 + name.height);
-    const plate = scene.add.graphics();
-    plate.fillStyle(Phaser.Display.Color.HexStringToColor(P.outline).color, 0.78)
-      .fillRect(-width / 2, -height, width, height);
-    this.badge = scene.add.image(width / 2, -height, CHECK_BADGE_KEY).setScale(BADGE_SCALE).setVisible(false);
-
-    const cue = scene.add.text(0, 0, touch ? TOUCH_PROMPT : PROMPT, textStyle(13)).setOrigin(0.5);
-    const cueBox = { w: Math.ceil(cue.width) + 18, h: Math.ceil(cue.height) + 10 };
-    const cuePanel = scene.add.graphics();
-    drawPanel(cuePanel, -cueBox.w / 2, -cueBox.h / 2, cueBox.w, cueBox.h, { fill: P.gold, shadow: 3 });
-    const cueHit = scene.add.zone(0, 0, cueBox.w, cueBox.h).setInteractive({ useHandCursor: true });
-    this.prompt = scene.add.container(0, -height - cueBox.h / 2 - 10, [cuePanel, cue, cueHit]).setVisible(false);
-
-    this.label = scene.add.container(centreX, this.y - CHAR_HEIGHT - 2, [plate, name, person, this.badge, this.prompt])
-      .setDepth(DEPTH.labels + this.y);
+    this.nameplate = new Nameplate(
+      scene, centreX, this.y - CHAR_HEIGHT - 2, this.y,
+      profile.companyName, founder.name, touch ? TOUCH_PROMPT : PROMPT,
+    );
+    this.badge = scene.add.image(0, 0, CHECK_BADGE_KEY).setScale(BADGE_SCALE).setVisible(false);
+    this.nameplate.addBadge(this.badge);
     // Lets the scene trace a click on either object back to this founder.
-    for (const target of [this, cueHit]) target.setData('founder', this);
+    for (const target of [this, this.nameplate.promptHit]) target.setData('target', this);
   }
 
   /** Match the label to the camera zoom. */
   setLabelZoom(zoom: number): void {
-    this.label.setScale(1 / zoom);
+    this.nameplate.setZoom(zoom);
   }
 
   /** Distance from a point on the ground to the founder's feet. */
@@ -81,14 +65,11 @@ export class FounderNpc extends Phaser.GameObjects.Sprite {
 
   /** Hidden while talking, when the info card says it all. */
   setLabelVisible(visible: boolean): void {
-    this.label.setVisible(visible);
+    this.nameplate.setVisible(visible);
   }
 
   setPromptVisible(visible: boolean): void {
-    if (this.prompt.visible === visible) return;
-    this.prompt.setVisible(visible);
-    // Nearest founder's label goes above any neighbour's.
-    this.label.setDepth(DEPTH.labels + this.y + (visible ? 1000 : 0));
+    this.nameplate.setPromptVisible(visible);
   }
 
   face(facing: Facing): void {
@@ -99,7 +80,7 @@ export class FounderNpc extends Phaser.GameObjects.Sprite {
     this.face(facingAlong(x - this.x, y - this.y));
   }
 
-  /** Go back to the direction set in startups.json. */
+  /** Go back to the direction set in the startup data. */
   lookAhead(): void {
     this.face(this.profile.founder.facing);
   }
