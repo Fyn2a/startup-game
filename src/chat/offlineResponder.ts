@@ -1,4 +1,4 @@
-import type { StartupProfile, StartupStage } from '../types/startup';
+import type { CityId, StartupProfile, StartupStage } from '../types/startup';
 
 interface Rule {
   keywords: readonly string[];
@@ -10,14 +10,21 @@ const STAGE_LINES: Record<StartupStage, string> = {
   Seed: "We're at the Seed stage.",
   'Series A': "We're at the Series A stage.",
   'Series B': "We're at the Series B stage.",
+  'Early Stage': "We're still at an early stage.",
+  Growth: "We're in our growth stage.",
+  'National Anchor': "We're a national anchor, so our job is to help a whole industry stand up.",
+  Foundation: "We're a foundation, so we work for a mission rather than a funding round.",
 };
 
 const introduce = ({ companyName, founder, oneLinePitch }: StartupProfile): string =>
   `I'm ${founder.name}, ${founder.role} at ${companyName}. ${oneLinePitch}`;
 const describeCompany = ({ companyName, oneLinePitch, keyProblem }: StartupProfile): string =>
   `Here's ${companyName} in one line. ${oneLinePitch} ${keyProblem}`;
-const describeSpot = ({ companyName, valleySpot }: StartupProfile): string =>
-  `You're looking at it: ${valleySpot}. That's home for ${companyName}.`;
+/** Riyadh's organizations are real, so a place on the map must not pass for their address. */
+const describeSpot = ({ cityId, companyName, valleySpot }: StartupProfile): string =>
+  cityId === 'riyadh'
+    ? `On this map you'll find me at ${valleySpot}. That's a spot in the game, so check ${companyName}'s website for the real address.`
+    : `You're looking at it: ${valleySpot}. That's home for ${companyName}.`;
 
 /**
  * More ways to ask about a subject. They count towards the startup's own topic
@@ -57,6 +64,20 @@ const SYNONYMS: Record<string, readonly string[]> = {
   future: [
     'when will', 'ship', 'shipping', 'vision', 'upcoming', 'long term', 'ambition', 'dream', 'milestone', 'see yourself', '5 years', 'five years',
     '10 years', 'ten years',
+  ],
+  'vision 2030': [
+    'saudi vision', 'national strategy', 'biotechnology strategy', 'biotech strategy', 'national biotechnology strategy',
+    'localize', 'localise', 'localization', 'localisation', 'self sufficient', 'self sufficiency', 'diversification',
+  ],
+  sfda: [
+    'saudi food and drug authority', 'food and drug authority', 'regulator', 'regulation', 'regulatory', 'regulated',
+    'compliance', 'fda',
+  ],
+  riyadh: ['saudi', 'saudi arabia', 'ksa', 'kingdom', 'why riyadh', 'middle east', 'gulf', 'gcc', 'mena'],
+  genomics: ['genome', 'gene', 'genetic', 'dna', 'sequencing', 'sequence', 'sequencer', 'bioinformatics', 'precision medicine'],
+  biomanufacturing: [
+    'manufacture', 'manufacturing', 'manufacturer', 'bioprocess', 'bioprocessing', 'bioreactor', 'production', 'factory',
+    'cdmo', 'gmp', 'biologic', 'biosimilar',
   ],
   fun: ['for fun', 'free time', 'spare time', 'outside of work', 'outside work', 'weekend', 'relax'],
 };
@@ -120,6 +141,52 @@ const FACT_RULES: readonly Rule[] = [
   },
 ];
 
+/** General knowledge of a city, for startups without a topic of their own about it. */
+const CITY_RULES: Record<CityId, readonly Rule[]> = {
+  silicon_valley: [],
+  riyadh: [
+    {
+      keywords: ['vision 2030', ...SYNONYMS['vision 2030'] ?? []],
+      reply: ({ companyName }) =>
+        'Vision 2030 is Saudi Arabia\'s plan to diversify its economy. The National Biotechnology Strategy, launched in ' +
+        `January 2024, focuses on vaccines, biomanufacturing, genomics and plant optimization. That's the backdrop for ${companyName}.`,
+    },
+    {
+      keywords: ['sfda', ...SYNONYMS.sfda ?? []],
+      reply: ({ companyName }) =>
+        'The SFDA is the Saudi Food and Drug Authority, which regulates medicines and medical devices here. ' +
+        `I can't speak to any particular filing, so check with ${companyName} or the SFDA for that.`,
+    },
+    {
+      keywords: ['kafd', 'king abdullah financial district', 'financial district'],
+      reply: () => 'KAFD is the King Abdullah Financial District, the cluster of angular glass towers in north Riyadh. On this map it\'s the northeast corner.',
+    },
+    {
+      keywords: ['kacst', 'king abdulaziz city', 'the garage'],
+      reply: () => 'KACST is King Abdulaziz City for Science and Technology, the national research organization in Riyadh. The Garage is its hub for startups. On this map they share the southwest corner.',
+    },
+    {
+      keywords: ['metro', 'riyadh metro', 'king fahd', 'olaya', 'diriyah'],
+      reply: () => 'This map squeezes a few Riyadh landmarks together: Olaya and Diriyah in the northwest, KAFD in the northeast, and King Fahd Road and the metro in between. The real distances are a good deal longer.',
+    },
+    {
+      keywords: ['genomic', ...SYNONYMS.genomics ?? []],
+      reply: ({ companyName, oneLinePitch }) =>
+        `Genomics means reading and making sense of DNA, and it's one of the focus areas of the National Biotechnology Strategy. As for ${companyName}: ${oneLinePitch}`,
+    },
+    {
+      keywords: ['biomanufacturing', ...SYNONYMS.biomanufacturing ?? []],
+      reply: ({ companyName, oneLinePitch }) =>
+        `Biomanufacturing means using living cells to make medicines such as vaccines and antibodies, and Saudi Arabia wants to do more of it at home. As for ${companyName}: ${oneLinePitch}`,
+    },
+    {
+      keywords: ['riyadh', ...SYNONYMS.riyadh ?? []],
+      reply: ({ companyName }) =>
+        `Riyadh is the capital of Saudi Arabia, and its biotech scene is growing under Vision 2030. ${companyName} is part of that story.`,
+    },
+  ],
+};
+
 const COMPANY_WORDS = [
   'your company', 'the company', 'this company', 'your startup', 'the startup', 'this startup', 'your business',
   'your product', 'the product',
@@ -176,13 +243,18 @@ function normalize(text: string): string {
     .join(' ');
 }
 
+/** First words of company names that mean something else on their own. */
+const GENERIC_NAMES: ReadonlySet<string> = new Set(['biotech']);
+
 /** "What does PipettePal do?" asks the same as "What does your company do?" */
 function replaceCompanyName(question: string, companyName: string): string {
-  const name = normalize(companyName);
+  // "Biotech Innovations (BIC)" goes by both names.
+  const [name = '', alias = ''] = companyName.split('(').map(normalize);
   const [firstWord = ''] = name.split(' ');
   let padded = ` ${question} `;
   // People drop endings such as "Bio" or "Labs", but a very short first word would match too much.
-  for (const wanted of firstWord.length > 4 ? [name, firstWord] : [name]) {
+  const shortName = firstWord.length > 4 && !GENERIC_NAMES.has(firstWord) ? firstWord : '';
+  for (const wanted of [normalize(companyName), name, alias, shortName]) {
     if (wanted) padded = padded.replaceAll(` ${wanted} `, ' your company ');
   }
   return padded.trim();
@@ -242,6 +314,6 @@ export function offlineReply(startup: StartupProfile, question: string): string 
   if (starter) return starter.offlineAnswer;
 
   const text = replaceCompanyName(asked, startup.companyName);
-  const rule = bestRule(text, [...topicRules(startup), ...FACT_RULES]) ?? bestRule(text, GENERAL_RULES);
+  const rule = bestRule(text, [...topicRules(startup), ...FACT_RULES, ...CITY_RULES[startup.cityId]]) ?? bestRule(text, GENERAL_RULES);
   return rule?.reply(startup) ?? startup.offlineFallback;
 }

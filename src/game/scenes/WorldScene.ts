@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import type { AvatarGender, ZoneId } from '../../types/startup';
+import type { AvatarGender, CityId } from '../../types/startup';
 import { P } from '../art/palette';
 import { CHAR_HEIGHT } from '../art/spriteGenerator';
 import { PATH_MARKER_KEY } from '../art/uiGenerator';
@@ -8,13 +8,16 @@ import {
 } from '../constants';
 import { FounderNpc } from '../entities/FounderNpc';
 import { Player, facingAlong } from '../entities/Player';
+import { TransitStop } from '../entities/TransitStop';
 import { gameEvents } from '../events';
+import { getCityMap, type CityMapDefinition, type Zone } from '../map/cityMap';
+import { PROP_SPECS } from '../map/mapBuilder';
 import { DIRECTIONS, findPath, findPathNear, type Tile } from '../map/pathfinder';
-import { PLAYER_SPAWN, PROPS, PROP_SPECS, isWalkable, solidTerrainRects, zoneAt } from '../map/valleyMapData';
-import { fitWorldCamera, renderValley } from '../map/valleyRenderer';
+import { fitWorldCamera, renderCity } from '../map/valleyRenderer';
 import { safeAreaTop } from '../ui';
-import { getStartups } from './BootScene';
+import { getProgress, getStartups, getVisited } from './BootScene';
 import type { HudData } from './HudScene';
+import type { TravelData } from './TravelScene';
 
 /** Share of the remaining distance the camera covers per 60 Hz frame. */
 const CAMERA_LERP = 0.12;
@@ -29,7 +32,7 @@ const STACKED_SPEAKERS_Y = 0.17;
 /** Room to keep above and below them there, in screen pixels. */
 const STACKED_MARGIN = 10;
 
-type Phase = 'EXPLORING' | 'ZOOMING_IN' | 'CONVERSING' | 'ZOOMING_OUT';
+type Phase = 'EXPLORING' | 'ZOOMING_IN' | 'CONVERSING' | 'ZOOMING_OUT' | 'LEAVING';
 
 interface Point {
   x: number;
@@ -54,20 +57,23 @@ function blendViews(from: CameraView, to: CameraView, anchor: Point, progress: n
 
 export interface WorldData {
   avatar?: AvatarGender;
+  city?: CityId;
 }
 
 export class WorldScene extends Phaser.Scene {
   /** Everything the player cannot walk through. */
   private solids!: Phaser.Physics.Arcade.StaticGroup;
+  private city!: CityMapDefinition;
+  private avatar: AvatarGender = 'male';
   private player!: Player;
   private founders: FounderNpc[] = [];
+  private transitStop!: TransitStop;
   private pathMarker!: Phaser.GameObjects.Image;
-  private zoneId!: ZoneId;
-  /** Founder whose prompt is showing. */
-  private nearby: FounderNpc | null = null;
+  private zone!: Zone;
+  /** Founder or transit stop whose prompt is showing. */
+  private nearby: FounderNpc | TransitStop | null = null;
   /** Founder last spoken to, who keeps facing the player until the player walks off. */
   private talkingTo: FounderNpc | null = null;
-  private readonly visited = new Set<string>();
   private phase: Phase = 'EXPLORING';
   private dim!: Phaser.GameObjects.Rectangle;
   /** Where the camera looks, before snapping to whole screen pixels. */
@@ -81,19 +87,25 @@ export class WorldScene extends Phaser.Scene {
     super('WorldScene');
   }
 
-  create({ avatar = 'male' }: WorldData): void {
+  create({ avatar = 'male', city = 'silicon_valley' }: WorldData): void {
+    this.city = getCityMap(city);
+    this.avatar = avatar;
     this.phase = 'EXPLORING';
     this.nearby = null;
     this.talkingTo = null;
-    this.visited.clear();
     this.solids = this.physics.add.staticGroup();
     this.physics.world.setBounds(0, 0, WORLD_WIDTH, WORLD_HEIGHT);
 
-    renderValley(this);
+    renderCity(this, this.city);
     this.createMapBodies();
-    this.founders = getStartups(this).map((profile) => new FounderNpc(this, profile, this.solids));
+    this.founders = getStartups(this, city).map((profile) => new FounderNpc(this, profile, this.solids));
+    const visited = getVisited(this, city);
+    for (const founder of this.founders) {
+      if (visited.has(founder.profile.id)) founder.markVisited();
+    }
+    this.transitStop = new TransitStop(this, this.city.transitStop);
     this.pathMarker = this.add.image(0, 0, PATH_MARKER_KEY).setOrigin(0).setDepth(DEPTH.marker).setVisible(false);
-    this.player = new Player(this, PLAYER_SPAWN, avatar);
+    this.player = new Player(this, this.city.playerSpawn, avatar);
     this.physics.add.collider(this.player, this.solids);
     // Reaches well past the map, because conversations at its edge can see beyond.
     this.dim = this.add.rectangle(
@@ -103,13 +115,15 @@ export class WorldScene extends Phaser.Scene {
 
     this.setUpCamera();
     this.setUpInput();
-    const zone = zoneAt(this.player.x, this.player.y);
-    this.zoneId = zone.id;
-    const hud: HudData = { zoneName: zone.name, visited: 0, total: this.founders.length };
+    this.zone = this.city.zoneAt(this.player.x, this.player.y);
+    const hud: HudData = { city, zone: this.zone, progress: getProgress(this, city) };
     this.scene.launch('HudScene', hud);
-    const stopListening = gameEvents.on('conversation:close', () => this.endConversation());
+    const stopListening = [
+      gameEvents.on('conversation:close', () => this.endConversation()),
+      gameEvents.on('travel:request', ({ destination }) => this.travelTo(destination)),
+    ];
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
-      stopListening();
+      stopListening.forEach((off) => off());
       this.scene.stop('HudScene');
     });
   }
@@ -127,10 +141,10 @@ export class WorldScene extends Phaser.Scene {
   }
 
   private createMapBodies(): void {
-    for (const { x, y, w, h } of solidTerrainRects()) {
+    for (const { x, y, w, h } of this.city.solidTerrainRects()) {
       this.addSolid(x * TILE_SIZE, y * TILE_SIZE, w * TILE_SIZE, h * TILE_SIZE);
     }
-    for (const { key, x, y } of PROPS) {
+    for (const { key, x, y } of this.city.props) {
       const [bx, by, bw, bh] = PROP_SPECS[key].body;
       this.addSolid(x * TILE_SIZE + bx, y * TILE_SIZE + by, bw, bh);
     }
@@ -197,7 +211,7 @@ export class WorldScene extends Phaser.Scene {
     const camera = this.cameras.main;
     const snap = (value: number): number => Math.round(value * zoom) / zoom;
     camera.setZoom(zoom).setScroll(snap(x - camera.width / 2), snap(y - camera.height / 2));
-    for (const founder of this.founders) founder.setLabelZoom(zoom);
+    for (const labelled of [...this.founders, this.transitStop]) labelled.setLabelZoom(zoom);
   }
 
   /** Centred on a point, but held inside the map. */
@@ -267,8 +281,9 @@ export class WorldScene extends Phaser.Scene {
       (pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
         // Fingers have no buttons to check.
         if (!this.isExploring() || !(pointer.wasTouch || pointer.leftButtonDown())) return;
-        const founder = over.map((target) => target.getData('founder') as FounderNpc | undefined).find(Boolean);
-        if (founder) this.walkToFounder(founder);
+        const target = over.map((it) => it.getData('target') as FounderNpc | TransitStop | undefined).find(Boolean);
+        if (target instanceof TransitStop) this.walkToTransitStop(target);
+        else if (target) this.walkToFounder(target);
         else this.walkToPoint(this.cameras.main.getWorldPoint(pointer.x, pointer.y));
       },
     );
@@ -277,14 +292,16 @@ export class WorldScene extends Phaser.Scene {
     keyboard.addCapture('SPACE');
     for (const key of ['E', 'SPACE']) {
       keyboard.on(`keydown-${key}`, (event: KeyboardEvent) => {
-        if (!event.repeat && this.nearby) this.startConversation(this.nearby);
+        if (event.repeat || !this.nearby) return;
+        if (this.nearby instanceof TransitStop) this.travelTo(this.nearby.destination);
+        else this.startConversation(this.nearby);
       });
     }
   }
 
   /** Like the map's own check, but founders block their tiles too. */
   private readonly canWalk = (x: number, y: number): boolean =>
-    isWalkable(x, y) && !this.founders.some(({ tile }) => tile.x === x && tile.y === y);
+    this.city.isWalkable(x, y) && !this.founders.some(({ tile }) => tile.x === x && tile.y === y);
 
   /**
    * Tile to route from. Props rarely fill their tiles, so the player can stand
@@ -328,6 +345,11 @@ export class WorldScene extends Phaser.Scene {
     if (path) this.startPath(path, () => this.startConversation(founder));
   }
 
+  private walkToTransitStop(stop: TransitStop): void {
+    const path = findPath(this.pathStart(), stop.boardingTiles, this.canWalk);
+    if (path) this.startPath(path, () => this.travelTo(stop.destination));
+  }
+
   private startPath(path: Tile[], onArrive?: () => void): void {
     const end = path[path.length - 1]!;
     this.pathMarker.setPosition(end.x * TILE_SIZE, end.y * TILE_SIZE);
@@ -338,17 +360,17 @@ export class WorldScene extends Phaser.Scene {
 
   private trackZone(): void {
     const { x, y } = this.player.body.center;
-    const { id, name } = zoneAt(x, y);
-    if (id === this.zoneId) return;
-    this.zoneId = id;
-    gameEvents.emit('zone:changed', { id, name });
+    const zone = this.city.zoneAt(x, y);
+    if (zone === this.zone) return;
+    this.zone = zone;
+    gameEvents.emit('zone:changed', { zone });
   }
 
-  /** Show the prompt on the closest founder within reach only. */
+  /** Show the prompt on the closest founder or transit stop within reach only. */
   private trackNearby(): void {
     const { x, y } = this.player;
-    const [nearest = null] = this.founders
-      .filter((founder) => founder.isInReach(x, y))
+    const [nearest = null] = [...this.founders, this.transitStop]
+      .filter((option) => option.isInReach(x, y))
       .sort((a, b) => a.distanceTo(x, y) - b.distanceTo(x, y));
     if (nearest !== this.nearby) {
       this.nearby?.setPromptVisible(false);
@@ -359,6 +381,17 @@ export class WorldScene extends Phaser.Scene {
       this.talkingTo.lookAhead();
       this.talkingTo = null;
     }
+  }
+
+  // ---- Travel
+
+  private travelTo(destination: CityId): void {
+    if (!this.isExploring() || destination === this.city.id) return;
+    this.phase = 'LEAVING';
+    this.player.cancelPath();
+    this.player.setVelocity(0, 0);
+    const travel: TravelData = { avatar: this.avatar, destination };
+    this.scene.start('TravelScene', travel);
   }
 
   // ---- Conversation: EXPLORING -> ZOOMING_IN -> CONVERSING -> ZOOMING_OUT -> EXPLORING
@@ -384,10 +417,11 @@ export class WorldScene extends Phaser.Scene {
 
     const startup = founder.profile;
     const startupId = startup.id;
-    if (!this.visited.has(startupId)) {
-      this.visited.add(startupId);
+    const visited = getVisited(this, this.city.id);
+    if (!visited.has(startupId)) {
+      visited.add(startupId);
       founder.markVisited();
-      gameEvents.emit('founder:visited', { startupId, visited: this.visited.size, total: this.founders.length });
+      gameEvents.emit('founder:visited', { startupId, progress: getProgress(this, this.city.id) });
     }
     gameEvents.emit('conversation:start', { startupId });
 

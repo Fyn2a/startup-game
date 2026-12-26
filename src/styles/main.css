@@ -186,6 +186,25 @@ body {
   background: #6366f1;
 }
 
+.stage-early {
+  background: #fbbf24;
+}
+
+.stage-growth {
+  background: #34d399;
+}
+
+.stage-anchor {
+  color: #fff;
+  background: #0a6b3a;
+  box-shadow: inset 0 0 0 2px var(--gold);
+}
+
+.stage-foundation {
+  color: #fff;
+  background: #4338ca;
+}
+
 .info-pitch {
   padding: 0.3em 0 0.55em;
   font-size: 1.07em;
@@ -206,6 +225,11 @@ body {
 
 .info-facts dd {
   line-height: 1.35;
+}
+
+/* Team sizes such as "a small team" are also used in the middle of sentences. */
+.info-facts dd::first-letter {
+  text-transform: uppercase;
 }
 
 .info-problem {

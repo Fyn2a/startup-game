@@ -1,5 +1,5 @@
 import type Phaser from 'phaser';
-import type { DecorKey, PropKey } from '../map/valleyMapData';
+import type { DecorKey, PropKey } from '../map/mapBuilder';
 import { P } from './palette';
 import { hash, PixelCanvas, registerTexture } from './pixelRenderer';
 
@@ -238,11 +238,154 @@ const PROP_ART: Record<PropKey, PropArt> = {
   }),
   'prop-ev-teal': evCar(P.glass, P.glassDark),
   'prop-ev-white': evCar(P.ivory, P.steel),
+  'prop-shuttle-sign': art(32, 32, (p) => {
+    p.rect(3, 30, 28, 2, P.shadow);
+    p.rect(4, 16, 3, 15, P.outline).rect(25, 16, 3, 15, P.outline).rect(5, 16, 1, 14, P.steel).rect(26, 16, 1, 14, P.steel);
+    p.roundBox(0, 2, 32, 21, P.metroBlue, P.outline).rect(1, 3, 30, 1, P.kafdGlass).rect(1, 14, 30, 8, P.ivory);
+    // Plane taking off
+    p.rect(9, 9, 14, 2, P.white).rect(22, 8, 2, 2, P.white).line(13, 5, 17, 9, P.white).line(14, 5, 18, 9, P.white);
+    p.line(17, 11, 13, 13, P.white).line(18, 11, 14, 13, P.white).line(9, 7, 10, 9, P.white);
+    p.textCentered('SHUTTLE', 16, 16, P.metroBlueDark);
+  }),
+
+  // Riyadh
+  'prop-date-palm': art(32, 40, (p) => {
+    p.ellipse(18, 38, 7, 2, P.shadow);
+    // Trunk with the stubs of old fronds
+    for (let y = 13; y < 39; y++) {
+      const wide = y % 4 === 0 ? 1 : 0;
+      p.rect(13 - wide, y, 6 + wide * 2, 1, P.outline).rect(14 - wide, y, 4 + wide * 2, 1, y % 4 < 2 ? P.woodDark : P.trunk);
+    }
+    const fronds = [[1, 18], [30, 18], [0, 9], [31, 9], [5, 1], [26, 1], [16, 0], [8, 23], [23, 23]] as const;
+    for (const pass of [0, 1] as const) {
+      for (const [tx, ty] of fronds) {
+        for (let i = 0; i <= 15; i++) {
+          const t = i / 15;
+          const x = Math.round(16 + (tx - 16) * t);
+          const y = Math.round(12 + (ty - 12) * t - Math.sin(t * Math.PI) * 4);
+          if (pass === 0) p.rect(x - 1, y - 1, 3, 5, P.outline);
+          else p.rect(x, y, 1, 3, i % 2 ? P.datePalm : P.datePalmDark).px(x, y, P.datePalmLight);
+        }
+      }
+    }
+    for (const x of [11, 18]) p.rect(x, 15, 3, 5, P.outline).rect(x, 15, 2, 4, P.dates).px(x, 16, P.gold).px(x + 1, 18, P.gold);
+  }),
+  'prop-pergola': art(48, 48, (p) => {
+    p.rect(2, 45, 46, 3, P.shadow);
+    // Table and floor cushions in the shade
+    p.roundBox(7, 30, 9, 10, P.redDark, P.outline).rect(8, 31, 7, 2, P.red).rect(8, 36, 7, 1, P.ivory);
+    p.roundBox(32, 30, 9, 10, P.redDark, P.outline).rect(33, 31, 7, 2, P.red).rect(33, 36, 7, 1, P.ivory);
+    p.rect(18, 38, 2, 6, P.outline).rect(28, 38, 2, 6, P.outline);
+    p.roundBox(15, 29, 18, 10, P.woodLight, P.outline).rect(16, 36, 16, 2, P.woodDark);
+    p.box(18, 27, 7, 5, P.glass, P.charcoal).rect(17, 32, 9, 1, P.steel);
+    p.rect(28, 30, 2, 3, P.gold).px(30, 30, P.goldDark);
+    for (const x of [1, 43]) p.rect(x, 14, 4, 32, P.outline).rect(x + 1, 14, 2, 31, P.sandstone).rect(x + 2, 14, 1, 31, P.sandstoneDark);
+    // Slatted roof with palm matting
+    p.rect(0, 3, 48, 15, P.outline).rect(1, 4, 46, 11, P.sandstoneDark);
+    for (let x = 1; x < 47; x += 4) p.rect(x, 4, 2, 11, P.limestone);
+    p.rect(1, 9, 46, 1, P.sandstoneDeep).rect(1, 15, 46, 2, P.woodDark).rect(5, 18, 38, 2, P.shadow);
+  }),
+  'prop-najdi-arch': art(48, 40, (p) => {
+    p.rect(2, 38, 46, 2, P.shadow);
+    p.rect(0, 6, 48, 33, P.outline).rect(1, 7, 46, 31, P.sandstone).rect(1, 7, 46, 1, P.limestoneLight);
+    for (let x = 1; x < 46; x += 8) {
+      p.rect(x + 2, 1, 3, 6, P.outline).rect(x + 1, 3, 5, 4, P.outline).rect(x, 5, 7, 2, P.outline);
+      p.rect(x + 3, 2, 1, 5, P.limestoneLight).rect(x + 2, 4, 3, 3, P.limestoneLight).rect(x + 1, 6, 5, 1, P.limestoneLight);
+    }
+    // Two pointed niches with a carved band above
+    for (const cx of [13, 35]) {
+      for (let y = 15; y < 38; y++) {
+        const half = Math.min(7, 1 + Math.floor((y - 15) * 0.9));
+        p.rect(cx - half - 1, y, half * 2 + 2, 1, P.sandstoneDeep).rect(cx - half, y, half * 2, 1, y < 34 ? P.sandstoneDark : P.interior);
+      }
+      p.rect(cx - 5, 32, 10, 6, P.outline).rect(cx - 4, 33, 8, 4, P.terracotta);
+      foliage(p, cx, 28, 5);
+    }
+    for (let x = 3; x < 46; x += 4) p.rect(x, 11, 2, 1, P.sandstoneDeep).px(x, 10, P.sandstoneDeep);
+    p.rect(1, 36, 5, 2, P.sandstoneDark).rect(22, 36, 4, 2, P.sandstoneDark).rect(43, 36, 4, 2, P.sandstoneDark);
+  }),
+  'prop-qahwa-stand': art(32, 32, (p) => {
+    p.rect(1, 30, 31, 2, P.shadow);
+    p.rect(2, 8, 2, 14, P.outline).rect(28, 8, 2, 14, P.outline);
+    p.box(1, 18, 30, 13, P.sandstone, P.outline).rect(2, 19, 28, 2, P.limestoneLight).rect(2, 28, 28, 2, P.sandstoneDeep);
+    p.textCentered('QAHWA', 16, 23, P.coffee);
+    dallah(p, 7, 10);
+    dallah(p, 14, 10);
+    for (const x of [22, 25]) p.box(x, 15, 3, 4, P.ivory, P.outline);
+    p.rect(0, 1, 32, 8, P.outline);
+    for (let x = 1; x < 31; x += 5) p.rect(x, 2, 5, 6, (x - 1) % 10 === 0 ? P.redDark : P.limestoneLight);
+    p.rect(1, 7, 30, 1, P.gold).rect(31, 1, 1, 8, P.outline);
+  }),
+  'prop-majlis': art(32, 16, (p) => {
+    p.rect(1, 14, 31, 2, P.shadow);
+    // Low seat covered in striped sadu weaving
+    p.box(0, 1, 32, 7, P.redDark, P.outline).rect(1, 3, 30, 1, P.ivory);
+    for (let x = 2; x < 30; x += 4) p.rect(x, 5, 2, 1, P.gold).px(x + 1, 4, P.outline);
+    p.box(0, 7, 32, 7, P.red, P.outline).rect(1, 8, 30, 1, P.coral).rect(1, 11, 30, 1, P.outline);
+    for (const x of [1, 25]) p.box(x, 3, 6, 6, P.limestone, P.outline);
+  }),
+  'prop-desert-planter': art(16, 16, (p) => {
+    p.rect(3, 14, 12, 2, P.shadow);
+    for (const [x, y] of [[1, 4], [4, 0], [8, 0], [12, 0], [15, 4]] as const) {
+      p.line(8, 9, x, y, P.outline).line(7, 9, Math.max(0, x - 1), y + 1, P.datePalm).line(8, 9, x, y + 1, P.datePalmLight);
+    }
+    p.box(3, 9, 10, 6, P.sandstone, P.outline).rect(4, 13, 8, 1, P.sandstoneDeep).rect(4, 11, 8, 1, P.terracotta);
+  }),
+  'prop-shawarma-truck': art(48, 32, (p) => {
+    p.rect(2, 29, 45, 3, P.shadow);
+    p.roundBox(0, 4, 48, 24, P.limestone, P.outline).rect(1, 5, 46, 2, P.white).rect(1, 22, 46, 5, P.saudiEmerald).rect(1, 22, 46, 1, P.gold);
+    pane(p, 38, 9, 8, 9);
+    p.box(5, 11, 28, 10, P.interior, P.outline).rect(6, 18, 26, 2, P.steelLight);
+    // Shawarma on its spit, and a coffee machine
+    p.rect(11, 12, 1, 6, P.steel).rect(9, 13, 5, 2, P.wood).rect(9, 15, 5, 1, P.dates).rect(10, 16, 3, 2, P.wood);
+    p.rect(22, 13, 7, 5, P.steel).rect(23, 14, 3, 1, P.red).rect(24, 16, 3, 2, P.ivory);
+    p.rect(3, 8, 32, 5, P.outline);
+    for (let x = 4; x < 34; x += 5) p.rect(x, 9, 5, 3, (x - 4) % 10 === 0 ? P.saudiEmerald : P.ivory);
+    p.rect(34, 8, 1, 5, P.outline);
+    p.rect(2, 0, 36, 7, P.outline).rect(3, 1, 34, 5, P.gold);
+    p.textCentered('SHAWARMA', 20, 1, P.outline);
+    for (const x of [10, 38]) p.ellipse(x, 27, 4.5, 4.5, P.outline).ellipse(x, 27, 2, 2, P.steel);
+    p.rect(46, 20, 1, 2, P.gold);
+  }),
+  'prop-metro-shelter': art(48, 32, (p) => {
+    p.rect(2, 30, 45, 2, P.shadow);
+    p.box(4, 11, 40, 14, P.kafdGlassLight, P.outline).rect(5, 21, 38, 3, P.kafdGlass);
+    p.line(14, 13, 8, 19, P.white).line(33, 13, 27, 19, P.white);
+    p.rect(3, 10, 2, 21, P.outline).rect(43, 10, 2, 21, P.outline);
+    p.box(9, 22, 30, 4, P.metroSilver, P.outline).rect(12, 26, 2, 4, P.outline).rect(34, 26, 2, 4, P.outline);
+    p.roundBox(0, 1, 48, 11, P.metroBlue, P.outline).rect(1, 2, 46, 1, P.kafdGlass).rect(4, 4, 5, 5, P.white).rect(5, 5, 3, 3, P.metroBlueDark);
+    p.textCentered('METRO', 27, 4, P.white);
+  }),
+  'prop-metro-car': art(96, 32, (p) => {
+    p.rect(1, 28, 94, 3, P.outline);
+    // Rounded driverless train with one dark window band
+    p.roundBox(0, 2, 96, 26, P.metroSilver, P.outline).rect(1, 3, 94, 2, P.white).rect(2, 1, 92, 1, P.outline);
+    p.rect(1, 8, 94, 10, P.outline).rect(2, 9, 92, 8, P.kafdGlassDark).rect(2, 9, 92, 2, P.kafdGlass);
+    for (let x = 6; x < 92; x += 12) p.line(x + 5, 9, x, 16, P.kafdGlassLight);
+    p.rect(1, 20, 94, 4, P.metroBlue).rect(1, 24, 94, 1, P.metroBlueDark).rect(1, 25, 94, 2, P.steelDark);
+    for (const x of [21, 63]) {
+      p.box(x, 6, 12, 21, P.metroSilver, P.outline).rect(x + 5, 7, 2, 19, P.outline);
+      pane(p, x + 1, 8, 4, 9);
+      pane(p, x + 7, 8, 4, 9);
+    }
+  }),
+  'prop-kafd-sign': art(48, 16, (p) => {
+    p.rect(1, 14, 47, 2, P.shadow);
+    p.box(0, 1, 48, 14, P.metroSilver, P.outline).rect(1, 12, 46, 2, P.kafdSilverDark);
+    for (let y = 0; y < 10; y++) p.rect(1, 2 + y, 12 - y, 1, P.kafdGlass);
+    p.textCentered('KAFD', 29, 5, P.saudiEmeraldDark);
+  }),
 };
 
 function pane(p: PixelCanvas, x: number, y: number, w: number, h: number): void {
   p.rect(x, y, w, h, P.glass).rect(x, y + h - 2, w, 2, P.glassDark);
   p.line(x + w - 1, y, x + Math.max(0, w - 4), y + Math.min(3, w - 1), P.glassLight);
+}
+
+/** Arabic coffee pot, 6 pixels wide and 9 high. */
+function dallah(p: PixelCanvas, x: number, y: number): void {
+  p.rect(x + 1, y, 4, 9, P.outline).rect(x, y + 5, 6, 4, P.outline).rect(x - 1, y + 2, 2, 2, P.outline).rect(x + 5, y + 3, 2, 4, P.outline);
+  p.rect(x + 2, y + 1, 2, 7, P.gold).rect(x + 1, y + 6, 4, 2, P.gold).rect(x + 1, y + 7, 4, 1, P.goldDark).px(x + 2, y + 2, P.ivory);
 }
 
 function evCar(body: string, shade: string): PropArt {
@@ -335,6 +478,51 @@ const DECOR_ART: Record<DecorKey, PropArt> = {
     p.rect(2, 13, 30, 2, P.shadow).box(0, 2, 31, 11, P.cobaltDark, P.steelLight);
     for (let x = 6; x < 30; x += 6) p.rect(x, 3, 1, 9, P.steel);
     p.rect(1, 7, 29, 1, P.steel).rect(2, 3, 3, 1, P.glass).rect(14, 3, 3, 1, P.glass);
+  }),
+
+  // Riyadh
+  'prop-dallah': art(16, 16, (p) => {
+    dallah(p, 3, 7);
+    p.box(11, 12, 4, 4, P.ivory, P.outline).px(12, 13, P.goldDark);
+  }),
+  'sign-olaya': signBoard('OLAYA CAFE', 64, P.coffee, P.limestoneLight, P.gold),
+  'sign-kacst': signBoard('KACST BIO LABS', 64, P.limestoneLight, P.saudiEmeraldDark, P.saudiEmerald),
+  'sign-the-garage': signBoard('THE GARAGE', 48, P.charcoal, P.limestoneLight, P.gold),
+  'sign-genalive': signBoard('GENALIVE', 48, P.white, P.metroBlueDark, P.metroBlue),
+  'sign-camelx': signBoard('CAMELX', 48, P.saudiEmeraldDark, P.white, P.gold),
+  'sign-lifera': signBoard('LIFERA', 48, P.charcoal, P.kafdGlassLight, P.saudiEmerald),
+  // Generic symbols for the kind of work, not the organizations' real logos.
+  'logo-sequence': art(32, 32, (p) => {
+    p.ellipse(16, 16, 15, 15, P.outline).ellipse(16, 16, 14, 14, P.ivory);
+    // Bands of a sequencing gel
+    for (const [i, bands] of [[8, 14, 21], [10, 17, 24], [7, 12, 19], [11, 16, 22]].entries()) {
+      const x = 7 + i * 5;
+      p.rect(x, 6, 3, 20, P.steel);
+      for (const y of bands) p.rect(x, y, 3, 2, i % 2 ? P.metroBlue : P.saudiEmerald);
+    }
+  }),
+  'logo-camel': art(32, 32, (p) => {
+    p.ellipse(16, 16, 15, 15, P.outline).ellipse(16, 16, 14, 14, P.ivory);
+    // Facing right: legs, body, hump, then neck and head
+    for (const x of [8, 11, 16, 19]) p.rect(x, 19, 2, 7, P.woodDark);
+    p.rect(7, 14, 14, 6, P.goldDark).rect(9, 12, 9, 2, P.goldDark).rect(10, 10, 7, 2, P.goldDark).rect(12, 9, 3, 1, P.goldDark);
+    p.rect(6, 15, 1, 5, P.woodDark).rect(20, 13, 4, 4, P.goldDark).rect(22, 7, 3, 8, P.goldDark);
+    p.rect(22, 6, 6, 4, P.goldDark).px(22, 5, P.woodDark).px(25, 7, P.outline);
+    p.rect(9, 14, 9, 2, P.saudiEmerald).rect(9, 16, 9, 1, P.gold);
+  }),
+  'logo-bioreactor': art(32, 32, (p) => {
+    p.ellipse(16, 16, 15, 15, P.outline).ellipse(16, 16, 14, 14, P.ivory);
+    p.rect(15, 4, 2, 6, P.outline).rect(11, 24, 2, 4, P.outline).rect(19, 24, 2, 4, P.outline);
+    p.roundBox(9, 8, 14, 17, P.steelLight, P.outline).rect(10, 15, 12, 9, P.kafdGlass).rect(10, 14, 12, 1, P.white);
+    p.rect(15, 10, 2, 11, P.steelDark).rect(12, 20, 8, 2, P.outline).px(12, 17, P.white).px(19, 18, P.white).rect(22, 11, 3, 2, P.outline);
+  }),
+  'prop-sadu-awning': art(208, 16, (p) => {
+    for (let x = 0; x < 208; x += 8) {
+      const main = (x / 8) % 2 ? P.limestoneLight : P.redDark;
+      p.rect(x, 0, 8, 12, P.outline).rect(x, 1, 8, 10, main).rect(x + 1, 11, 6, 2, P.outline).rect(x + 1, 11, 6, 1, main);
+      p.rect(x + 3, 4, 2, 1, P.gold).rect(x + 2, 5, 4, 1, P.gold).rect(x + 3, 6, 2, 1, P.gold);
+    }
+    p.rect(0, 8, 208, 1, P.shadow).rect(0, 0, 1, 12, P.outline).rect(207, 0, 1, 12, P.outline).rect(0, 13, 208, 3, P.shadow);
   }),
 };
 

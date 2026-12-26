@@ -116,12 +116,12 @@ Approaching a founder prompts a focused 1-on-1 conversation: the Phaser camera s
   3. **KAFD Biotech Strip:** Sleek geometric glass towers, landscaped palms, and modern biotech signage.
   4. **King Fahd Blvd & Riyadh Metro Plaza:** Date-palm boulevard, crosswalks, specialty coffee/shawarma food truck corner, and an interactive Riyadh Metro / Airport Shuttle stop.
 - **FR-11.2:** Populate Riyadh with **7 real Riyadh/Saudi biotech organizations** loaded from a separate editable data file (`public/data/riyadh-startups.json`), each represented by an original fictional spokesperson NPC (with modern Riyadh visual variety: Saudi thobe/ghutra, abaya/business attire, lab coats) grounded in the company's public mission:
-  - *Nuqta Genomics* (`Early Stage` — Al Olaya / Diriyah Café Courtyard)
-  - *Nawah Scientific* (`Growth` — KACST & The Garage Bio-Innovation Hub)
+  - *KaRama Bio* (`Early Stage` — Al Olaya / Diriyah Café Courtyard)
+  - *NanoPalm* (`Early Stage` — KACST & The Garage Bio-Innovation Hub)
   - *Biotech Innovations (BIC)* (`Early Stage` — KACST & The Garage Bio-Innovation Hub)
   - *Novo Genomics* (`Growth` — King Fahd Blvd & Riyadh Metro Plaza)
   - *Genalive* (`Growth` — KAFD Biotech Strip)
-  - *SaudiVax (SVAX)* (`Growth` — KAFD Biotech Strip)
+  - *CamelX* (`Early Stage` — KAFD Biotech Strip)
   - *Lifera* (`National Anchor` — KAFD Biotech Strip)
 - **FR-11.3:** Extend stage badges to support real-world Riyadh organization stages (`Early Stage`, `Growth`, `National Anchor`, `Foundation`) alongside the existing Silicon Valley stages, and dynamically label the Info Card location field (`Valley spot` in Silicon Valley vs. `Riyadh spot` in Riyadh).
 - **FR-11.4:** Provide a **Silicon Valley / Riyadh** destination toggle on `TitleScene` (updating the live sunny pixel backdrop preview) while keeping the same Male/Female explorer avatar across both cities.

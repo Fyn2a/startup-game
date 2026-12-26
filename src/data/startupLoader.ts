@@ -1,9 +1,14 @@
 import { DIRECTIONS } from '../game/map/pathfinder';
-import { isWalkable } from '../game/map/valleyMapData';
-import type { Facing, StartupProfile, StartupStage, ZoneId } from '../types/startup';
+import { getCityMap, type CityMapDefinition } from '../game/map/cityMap';
+import type { CityId, Facing, StartupProfile, StartupStage } from '../types/startup';
 
-const STAGES: readonly StartupStage[] = ['Garage/Bootstrapped', 'Seed', 'Series A', 'Series B'];
-const ZONE_IDS: readonly ZoneId[] = ['coffee_patio', 'garage_coworking', 'sand_hill', 'bay_streets'];
+const DATA_FILES: Record<CityId, string> = {
+  silicon_valley: 'startups.json',
+  riyadh: 'riyadh-startups.json',
+};
+const STAGES: readonly StartupStage[] = [
+  'Garage/Bootstrapped', 'Seed', 'Series A', 'Series B', 'Early Stage', 'Growth', 'National Anchor', 'Foundation',
+];
 const FACINGS: readonly Facing[] = ['down', 'up', 'left', 'right'];
 const TEXT_FIELDS = [
   'id', 'companyName', 'oneLinePitch', 'industry', 'valleySpot', 'teamSize', 'keyProblem',
@@ -16,8 +21,8 @@ const isObject = (value: unknown): value is Json =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 const isText = (value: unknown): value is string => typeof value === 'string' && value.trim() !== '';
 
-/** Everything wrong with one entry, as "field: reason" lines. Empty means it is a StartupProfile. */
-function findProblems(entry: unknown): string[] {
+/** Everything wrong with one entry, as "field: reason" lines. Empty means it is a StartupProfile, but for the city. */
+function findProblems(entry: unknown, { zones, isWalkable }: CityMapDefinition): string[] {
   if (!isObject(entry)) return ['must be an object'];
   const problems: string[] = [];
   const text = (source: Json, field: string, path = field): void => {
@@ -42,7 +47,7 @@ function findProblems(entry: unknown): string[] {
 
   for (const field of TEXT_FIELDS) text(entry, field);
   oneOf(entry.stage, STAGES, 'stage');
-  oneOf(entry.zoneId, ZONE_IDS, 'zoneId');
+  oneOf(entry.zoneId, zones.map(({ id }) => id), 'zoneId');
   list('starterQuestions', 2, 3, (item, path) => {
     text(item, 'question', `${path}.question`);
     text(item, 'offlineAnswer', `${path}.offlineAnswer`);
@@ -72,15 +77,17 @@ function findProblems(entry: unknown): string[] {
   return problems;
 }
 
-/** Keep the valid entries, and explain each rejected one in the console. */
-export function validateStartups(data: unknown): StartupProfile[] {
+/** Keep the entries that are valid in the city, and explain each rejected one in the console. */
+export function validateStartups(data: unknown, cityId: CityId): StartupProfile[] {
+  const file = DATA_FILES[cityId];
+  const city = getCityMap(cityId);
   if (!Array.isArray(data)) {
-    console.error('[startups.json] The file must contain a list of startups.');
+    console.error(`[${file}] The file must contain a list of startups.`);
     return [];
   }
   const valid: StartupProfile[] = [];
   data.forEach((entry: unknown, i) => {
-    const problems = findProblems(entry);
+    const problems = findProblems(entry, city);
     if (problems.length === 0) {
       const { id, founder } = entry as StartupProfile;
       if (valid.some((other) => other.id === id)) problems.push(`id: "${id}" is already used`);
@@ -89,23 +96,24 @@ export function validateStartups(data: unknown): StartupProfile[] {
       }
     }
     if (problems.length === 0) {
-      valid.push(entry as StartupProfile);
+      valid.push({ ...(entry as StartupProfile), cityId });
       return;
     }
     const name = isObject(entry) && isText(entry.companyName) ? ` (${entry.companyName})` : '';
-    console.error(`[startups.json] Skipping entry ${i + 1}${name}:\n  - ${problems.join('\n  - ')}`);
+    console.error(`[${file}] Skipping entry ${i + 1}${name}:\n  - ${problems.join('\n  - ')}`);
   });
   return valid;
 }
 
-/** Never rejects: without usable data the valley is still explorable, just empty. */
-export async function loadStartups(): Promise<StartupProfile[]> {
+/** Never rejects: without usable data the city is still explorable, just empty. */
+export async function loadStartups(cityId: CityId): Promise<StartupProfile[]> {
+  const file = DATA_FILES[cityId];
   try {
-    const response = await fetch(`${import.meta.env.BASE_URL}data/startups.json`, { cache: 'no-cache' });
+    const response = await fetch(`${import.meta.env.BASE_URL}data/${file}`, { cache: 'no-cache' });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    return validateStartups(await response.json());
+    return validateStartups(await response.json(), cityId);
   } catch (error) {
-    console.error('[startups.json] Could not be loaded:', error);
+    console.error(`[${file}] Could not be loaded:`, error);
     return [];
   }
 }

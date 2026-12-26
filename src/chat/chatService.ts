@@ -1,3 +1,4 @@
+import { getCityMap } from '../game/map/cityMap';
 import type { ChatMessage, StartupProfile } from '../types/startup';
 import type { ChatStatus, MessageHandler } from '../ui/ConversationOverlay';
 import { offlineReply } from './offlineResponder';
@@ -21,15 +22,18 @@ class LiveError extends Error {
 /** The facts on the info card, labelled for the model. */
 function companyBrief(startup: StartupProfile): Record<string, string> {
   const { founder } = startup;
+  // Riyadh's organizations are real, but their speakers and places on the map are not.
+  const real = startup.cityId === 'riyadh';
   return {
     Company: startup.companyName,
     Pitch: startup.oneLinePitch,
     Industry: startup.industry,
-    Location: startup.valleySpot,
+    City: getCityMap(startup.cityId).name,
+    [real ? 'Where they stand in the game (not a real address)' : 'Location']: startup.valleySpot,
     Stage: startup.stage,
     'Team size': startup.teamSize,
     'Problem they solve': startup.keyProblem,
-    Founder: `${founder.name}, ${founder.role}`,
+    [real ? 'Speaker (fictional)' : 'Founder']: `${founder.name}, ${founder.role}`,
   };
 }
 

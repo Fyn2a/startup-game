@@ -1,11 +1,24 @@
 import Phaser from 'phaser';
-import type { StartupProfile, ZoneId } from '../types/startup';
+import type { CityId, StartupProfile } from '../types/startup';
+import type { Zone } from './map/cityMap';
+
+/** Founders met this session. */
+export interface VisitProgress {
+  /** In the current city. */
+  visited: number;
+  total: number;
+  /** In both cities together. */
+  visitedOverall: number;
+  totalOverall: number;
+}
 
 /** Everything that crosses between scenes, or between Phaser and the DOM. */
 export interface GameEventMap {
-  'zone:changed': { id: ZoneId; name: string };
+  'zone:changed': { zone: Zone };
   /** First conversation with a founder this session. */
-  'founder:visited': { startupId: string; visited: number; total: number };
+  'founder:visited': { startupId: string; progress: VisitProgress };
+  /** The player asked to fly to another city. Ignored unless exploring. */
+  'travel:request': { destination: CityId };
   /** The camera starts moving in. */
   'conversation:start': { startupId: string };
   /** The camera has arrived: time to show the panel. */

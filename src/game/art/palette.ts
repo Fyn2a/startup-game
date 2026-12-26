@@ -1,4 +1,4 @@
-/** Sunny Silicon Valley palette. Light falls from the top left. */
+/** Sunny palette for both cities. Light falls from the top left. */
 export const P = {
   outline: '#1F2430',
   shadow: 'rgba(31, 36, 48, 0.24)',
@@ -64,4 +64,31 @@ export const P = {
   coral: '#F0806A',
   violet: '#8B6FD6',
   coffee: '#6B4430',
+
+  // Riyadh
+  sand: '#EBD6AE',
+  sandLight: '#F5E5C4',
+  sandDark: '#D8BD8D',
+  sandstone: '#E6CFA8',
+  sandstoneDark: '#C9AD82',
+  sandstoneDeep: '#A88B61',
+  limestone: '#F2E2C4',
+  limestoneLight: '#FBF1DC',
+  limestoneDark: '#DCC79F',
+  kafdGlass: '#6BB8CE',
+  kafdGlassLight: '#E0F4FA',
+  kafdGlassDark: '#3F8AA3',
+  kafdSilver: '#B8C8D4',
+  kafdSilverDark: '#8DA3B3',
+  datePalm: '#3E8E4C',
+  datePalmLight: '#5CA960',
+  datePalmDark: '#2B6838',
+  dates: '#B5622B',
+  metroBlue: '#1E6FB8',
+  metroBlueDark: '#15518A',
+  metroSilver: '#DCE5EE',
+  saudiEmerald: '#0F8A4B',
+  saudiEmeraldDark: '#0A6537',
+  sky: '#87CEEB',
+  skyLight: '#BDE6F5',
 } as const;

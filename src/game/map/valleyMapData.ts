@@ -1,36 +1,30 @@
-import type { ZoneId } from '../../types/startup';
-import type { BuildingPart, BuildingStyle, GroundTile, TileName } from '../art/tilesetGenerator';
 import { hash } from '../art/pixelRenderer';
-import { TILE_SIZE, WORLD_COLS, WORLD_ROWS } from '../constants';
-
-export interface TileRect {
-  x: number;
-  y: number;
-  w: number;
-  h: number;
-}
-
-export const PLAYER_SPAWN = { x: 22, y: 19 } as const;
-
-// ---------------------------------------------------------------- Zones
-
-export interface Zone {
-  id: ZoneId;
-  name: string;
-  rect: TileRect;
-}
+import { WORLD_COLS, WORLD_ROWS } from '../constants';
+import type { Zone } from './cityMap';
+import {
+  at, buildCityMap, on,
+  type Building, type GroundPaint, type PropPlacement, type TabletopPlacement, type WallDecorPlacement,
+} from './mapBuilder';
 
 /** First match wins: the streets rectangle covers whatever the others leave. */
-export const ZONES: readonly Zone[] = [
-  { id: 'coffee_patio', name: 'Palo Alto Coffee Patio', rect: { x: 0, y: 0, w: 18, h: 16 } },
-  { id: 'sand_hill', name: 'Sand Hill Road Office Strip', rect: { x: 36, y: 0, w: 24, h: 16 } },
-  { id: 'garage_coworking', name: 'Startup Garage & Bio-Co-working Hub', rect: { x: 0, y: 22, w: 34, h: 18 } },
-  { id: 'bay_streets', name: 'Bay Area Streets', rect: { x: 0, y: 0, w: WORLD_COLS, h: WORLD_ROWS } },
+const ZONES: readonly Zone[] = [
+  {
+    id: 'coffee_patio', name: 'Palo Alto Coffee Patio', shortName: 'Coffee Patio',
+    rect: { x: 0, y: 0, w: 18, h: 16 },
+  },
+  {
+    id: 'sand_hill', name: 'Sand Hill Road Office Strip', shortName: 'Sand Hill Road',
+    rect: { x: 36, y: 0, w: 24, h: 16 },
+  },
+  {
+    id: 'garage_coworking', name: 'Startup Garage & Bio-Co-working Hub', shortName: 'Startup Garage',
+    rect: { x: 0, y: 22, w: 34, h: 18 },
+  },
+  {
+    id: 'bay_streets', name: 'Bay Area Streets', shortName: 'Bay Area Streets',
+    rect: { x: 0, y: 0, w: WORLD_COLS, h: WORLD_ROWS },
+  },
 ];
-
-// ---------------------------------------------------------------- Ground
-
-type GroundPaint = readonly [tile: GroundTile, x: number, y: number, w: number, h: number];
 
 /** Painted in order over a base of grass. */
 const GROUND: readonly GroundPaint[] = [
@@ -93,24 +87,7 @@ const GROUND: readonly GroundPaint[] = [
   ['hedge', 0, 39, 60, 1],
 ];
 
-const SOLID_GROUND: ReadonlySet<GroundTile> = new Set<GroundTile>([
-  'hedge', 'platform-edge', 'track-top', 'track-bottom',
-]);
-
-// ---------------------------------------------------------------- Buildings
-
-export interface Building extends TileRect {
-  style: BuildingStyle;
-  /** World columns that hold a door. */
-  doors: readonly number[];
-  /** World column range (inclusive) of a roll-up garage door. */
-  rollup?: readonly [number, number];
-  /** World column range (inclusive) kept free of upper windows for signage. */
-  signBay?: readonly [number, number];
-}
-
-/** Top row is roof, the next a cornice, the last two a shopfront. */
-export const BUILDINGS: readonly Building[] = [
+const BUILDINGS: readonly Building[] = [
   { style: 'cafe', x: 2, y: 0, w: 13, h: 5, doors: [8], signBay: [6, 10] },
   { style: 'brick', x: 37, y: 2, w: 7, h: 9, doors: [40], signBay: [39, 41] },
   { style: 'glass', x: 45, y: 0, w: 7, h: 11, doors: [48] },
@@ -119,114 +96,11 @@ export const BUILDINGS: readonly Building[] = [
   { style: 'cowork', x: 18, y: 23, w: 13, h: 5, doors: [21] },
 ];
 
-function buildingTile(b: Building, col: number, row: number): TileName {
-  const fromTop = row - b.y;
-  const fromBottom = b.y + b.h - 1 - row;
-  const [rollLeft, rollRight] = b.rollup ?? [-1, -1];
-  const [bayLeft, bayRight] = b.signBay ?? [-1, -1];
-  let part: BuildingPart;
-  let left = b.x;
-  let right = b.x + b.w - 1;
-
-  if (fromTop === 0) part = 'roof';
-  else if (fromTop === 1) part = 'cornice';
-  else if (b.rollup && col >= rollLeft && col <= rollRight && fromBottom <= 2) {
-    part = fromBottom === 2 ? 'rollup-top' : fromBottom === 1 ? 'rollup-mid' : 'rollup-base';
-    left = rollLeft;
-    right = rollRight;
-  } else if (fromBottom <= 1) {
-    const door = b.doors.includes(col);
-    if (fromBottom === 1) part = door ? 'door-top' : 'shop-top';
-    else part = door ? 'door-base' : 'shop-base';
-  } else if (col >= bayLeft && col <= bayRight) part = 'wall';
-  else part = b.style === 'lab' || (col - b.x) % 2 === 1 ? 'window' : 'wall';
-
-  return `${b.style}-${part}${col === left ? '-l' : col === right ? '-r' : ''}`;
-}
-
-// ---------------------------------------------------------------- Props
-
-/** Footprint in whole tiles plus the solid pixel box [x, y, w, h] inside it. */
-export interface PropSpec {
-  cols: number;
-  rows: number;
-  body: readonly [number, number, number, number];
-}
-
-const TABLE: PropSpec = { cols: 2, rows: 1, body: [1, 3, 30, 12] };
-const SMALL: PropSpec = { cols: 1, rows: 1, body: [2, 4, 12, 11] };
-const TRUNK: PropSpec = { cols: 1, rows: 1, body: [4, 8, 8, 7] };
-
-export const PROP_SPECS = {
-  'prop-cafe-table': TABLE,
-  'prop-umbrella-table': TABLE,
-  'prop-chair': SMALL,
-  'prop-espresso-stand': TABLE,
-  'prop-planter': SMALL,
-  'prop-hedge-planter': { cols: 2, rows: 1, body: [0, 3, 32, 12] },
-  'prop-lab-bench': TABLE,
-  'prop-desk': TABLE,
-  'prop-incubator': { cols: 1, rows: 1, body: [1, 2, 14, 13] },
-  'prop-shelf': TABLE,
-  'prop-whiteboard': { cols: 2, rows: 1, body: [0, 6, 32, 9] },
-  'prop-beanbag-coral': SMALL,
-  'prop-beanbag-teal': SMALL,
-  'prop-beanbag-gold': SMALL,
-  'prop-palm': TRUNK,
-  'prop-round-tree': TRUNK,
-  'prop-cypress': { cols: 1, rows: 1, body: [2, 4, 12, 11] },
-  'prop-bike-rack': { cols: 1, rows: 1, body: [0, 5, 16, 10] },
-  'prop-bench': TABLE,
-  'prop-lamp': TRUNK,
-  'prop-food-truck': { cols: 3, rows: 2, body: [0, 6, 48, 25] },
-  'prop-menu-board': SMALL,
-  // The platform edge under the rail is already solid ground.
-  'prop-platform-rail': { cols: 1, rows: 1, body: [0, 0, 16, 16] },
-  'prop-station-shelter': { cols: 3, rows: 1, body: [3, 4, 42, 11] },
-  'prop-train-car': { cols: 6, rows: 2, body: [0, 0, 96, 32] },
-  'prop-monument-sign': { cols: 3, rows: 1, body: [0, 4, 48, 11] },
-  'prop-ev-teal': TABLE,
-  'prop-ev-white': TABLE,
-} satisfies Record<string, PropSpec>;
-export type PropKey = keyof typeof PROP_SPECS;
-
-export type DecorKey =
-  | 'prop-laptop' | 'prop-coffee-cup' | 'prop-microscope' | 'prop-flasks' | 'prop-centrifuge'
-  | 'sign-cafe' | 'sign-garage' | 'sign-cowork' | 'sign-brick' | 'sign-glass' | 'sign-lab'
-  | 'logo-helix' | 'logo-telomere' | 'logo-capsid'
-  | 'prop-awning' | 'prop-roof-vent' | 'prop-solar';
-
-/** A solid prop; (x, y) is the top-left tile of its footprint. */
-export interface PropPlacement {
-  key: PropKey;
-  x: number;
-  y: number;
-}
-
-/** A small item standing on a table or bench; (x, y) is the tile it stands over. */
-export interface TabletopPlacement {
-  key: DecorKey;
-  x: number;
-  y: number;
-}
-
-/** Flat building decoration; (x, y) is its top-left corner in pixels. */
-export interface WallDecorPlacement {
-  key: DecorKey;
-  x: number;
-  y: number;
-}
-
-const at = (key: PropKey, ...tiles: ReadonlyArray<readonly [number, number]>): PropPlacement[] =>
-  tiles.map(([x, y]) => ({ key, x, y }));
-const on = (key: DecorKey, ...tiles: ReadonlyArray<readonly [number, number]>): TabletopPlacement[] =>
-  tiles.map(([x, y]) => ({ key, x, y }));
-
 /**
  * Founders (startups.json) stand on tiles (10,10) (8,29) (26,29) (43,27) (40,13) (48,13)
  * and (55,13). Keep those tiles, and at least one neighbour of each, clear.
  */
-export const PROPS: readonly PropPlacement[] = [
+const PROPS: readonly PropPlacement[] = [
   // Coffee patio
   ...at('prop-espresso-stand', [3, 7]),
   ...at('prop-umbrella-table', [4, 11], [12, 7], [13, 12]),
@@ -291,7 +165,7 @@ export const PROPS: readonly PropPlacement[] = [
   ...at('prop-train-car', [38, 37], [44, 37], [50, 37]),
 ];
 
-export const TABLETOP: readonly TabletopPlacement[] = [
+const TABLETOP: readonly TabletopPlacement[] = [
   ...on('prop-laptop', [11, 10], [7, 8], [19, 30], [20, 30], [22, 31], [3, 33]),
   ...on('prop-coffee-cup', [12, 10], [8, 8], [23, 31]),
   ...on('prop-microscope', [9, 29], [2, 30], [19, 33]),
@@ -299,7 +173,7 @@ export const TABLETOP: readonly TabletopPlacement[] = [
   ...on('prop-centrifuge', [3, 30], [9, 32], [23, 34]),
 ];
 
-export const WALL_DECOR: readonly WallDecorPlacement[] = [
+const WALL_DECOR: readonly WallDecorPlacement[] = [
   { key: 'prop-awning', x: 32, y: 48 },
   { key: 'sign-cafe', x: 104, y: 30 },
   { key: 'sign-garage', x: 104, y: 383 },
@@ -323,95 +197,22 @@ export const WALL_DECOR: readonly WallDecorPlacement[] = [
   { key: 'prop-solar', x: 864, y: 15 },
 ];
 
-// ---------------------------------------------------------------- Assembly
-
-export interface ValleyMap {
-  ground: GroundTile[][];
-  /** Building tiles, or null where there is no building. */
-  buildings: (TileName | null)[][];
-  /** collision[row][col] is true where a tile cannot be walked on. */
-  collision: boolean[][];
-}
-
-const grid = <T>(value: (col: number, row: number) => T): T[][] =>
-  Array.from({ length: WORLD_ROWS }, (_, row) => Array.from({ length: WORLD_COLS }, (_, col) => value(col, row)));
-
-/** Visit each tile in a rectangle, rejecting anything that leaves the map. */
-function forTiles(rect: TileRect, what: string, visit: (col: number, row: number) => void): void {
-  if (rect.x < 0 || rect.y < 0 || rect.x + rect.w > WORLD_COLS || rect.y + rect.h > WORLD_ROWS) {
-    throw new Error(`${what} at (${rect.x}, ${rect.y}) extends outside the map`);
-  }
-  for (let row = rect.y; row < rect.y + rect.h; row++) {
-    for (let col = rect.x; col < rect.x + rect.w; col++) visit(col, row);
-  }
-}
-
-function buildValleyMap(): ValleyMap {
-  const ground = grid<GroundTile>((col, row) => {
+export const SILICON_VALLEY_MAP = buildCityMap({
+  id: 'silicon_valley',
+  name: 'Silicon Valley',
+  spotLabel: 'Valley spot',
+  playerSpawn: { x: 22, y: 19 },
+  // Coffee patio to the left, Sand Hill Road to the right.
+  backdropCentre: { x: 30, y: 11.5 },
+  zones: ZONES,
+  baseGround: (col, row) => {
     const roll = hash(col, row) % 12;
     return roll === 0 ? 'grass-flower' : roll < 4 ? 'grass-tuft' : 'grass';
-  });
-  const buildings = grid<TileName | null>(() => null);
-  const collision = grid(() => false);
-
-  for (const [tile, x, y, w, h] of GROUND) {
-    forTiles({ x, y, w, h }, tile, (col, row) => {
-      ground[row]![col] = tile;
-    });
-  }
-  ground.forEach((tiles, row) =>
-    tiles.forEach((tile, col) => {
-      if (SOLID_GROUND.has(tile)) collision[row]![col] = true;
-    }),
-  );
-  for (const building of BUILDINGS) {
-    forTiles(building, building.style, (col, row) => {
-      buildings[row]![col] = buildingTile(building, col, row);
-      collision[row]![col] = true;
-    });
-  }
-  for (const { key, x, y } of PROPS) {
-    const { cols, rows } = PROP_SPECS[key];
-    forTiles({ x, y, w: cols, h: rows }, key, (col, row) => {
-      collision[row]![col] = true;
-    });
-  }
-  return { ground, buildings, collision };
-}
-
-export const VALLEY_MAP: ValleyMap = buildValleyMap();
-
-export function isWalkable(col: number, row: number): boolean {
-  return VALLEY_MAP.collision[row]?.[col] === false;
-}
-
-export function zoneAt(worldX: number, worldY: number): Zone {
-  const col = Math.floor(worldX / TILE_SIZE);
-  const row = Math.floor(worldY / TILE_SIZE);
-  const inside = ({ rect }: Zone): boolean =>
-    col >= rect.x && col < rect.x + rect.w && row >= rect.y && row < rect.y + rect.h;
-  return ZONES.find(inside) ?? ZONES[ZONES.length - 1]!;
-}
-
-/**
- * Solid terrain and buildings merged into as few rectangles as possible, in
- * tiles. Fewer seams means a moving body has fewer edges to catch on.
- */
-export function solidTerrainRects(): TileRect[] {
-  const open = grid(
-    (col, row) => VALLEY_MAP.buildings[row]![col] !== null || SOLID_GROUND.has(VALLEY_MAP.ground[row]![col]!),
-  );
-  const rects: TileRect[] = [];
-  for (let y = 0; y < WORLD_ROWS; y++) {
-    for (let x = 0; x < WORLD_COLS; x++) {
-      if (!open[y]![x]) continue;
-      let w = 1;
-      while (open[y]![x + w]) w++;
-      let h = 1;
-      while (open[y + h]?.slice(x, x + w).every(Boolean)) h++;
-      for (let row = y; row < y + h; row++) open[row]!.fill(false, x, x + w);
-      rects.push({ x, y, w, h });
-    }
-  }
-  return rects;
-}
+  },
+  paint: GROUND,
+  buildings: BUILDINGS,
+  props: PROPS,
+  tabletop: TABLETOP,
+  wallDecor: WALL_DECOR,
+  transitStop: { x: 45, y: 34, label: 'Caltrain / Airport Shuttle', destination: 'riyadh' },
+});
