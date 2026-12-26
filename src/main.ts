@@ -6,6 +6,17 @@ import { ConversationOverlay } from './ui/ConversationOverlay';
 
 const game = new Phaser.Game(gameConfig);
 
+// When a phone is turned, Phaser fits the canvas to the old page size and only
+// then measures the new one, so it never notices that the two differ.
+game.events.once(Phaser.Core.Events.READY, () => {
+  const { scale } = game;
+  new ResizeObserver(() => {
+    scale.getParentBounds();
+    const { width, height } = scale.parentSize;
+    if (scale.width !== width || scale.height !== height) scale.refresh();
+  }).observe(scale.parent);
+});
+
 const overlayRoot = document.getElementById('ui-overlay');
 if (!overlayRoot) throw new Error('index.html is missing #ui-overlay');
 // Listens for conversations on gameEvents.

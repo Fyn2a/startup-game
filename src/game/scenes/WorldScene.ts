@@ -3,13 +3,16 @@ import type { AvatarGender, ZoneId } from '../../types/startup';
 import { P } from '../art/palette';
 import { CHAR_HEIGHT } from '../art/spriteGenerator';
 import { PATH_MARKER_KEY } from '../art/uiGenerator';
-import { CONVERSATION_ZOOM, DEPTH, EXPLORE_ZOOM, TILE_SIZE, WORLD_HEIGHT, WORLD_WIDTH } from '../constants';
+import {
+  CONVERSATION_ZOOM, DEPTH, EXPLORE_ZOOM, STACKED_BELOW, TILE_SIZE, WORLD_HEIGHT, WORLD_WIDTH,
+} from '../constants';
 import { FounderNpc } from '../entities/FounderNpc';
 import { Player, facingAlong } from '../entities/Player';
 import { gameEvents } from '../events';
 import { DIRECTIONS, findPath, findPathNear, type Tile } from '../map/pathfinder';
 import { PLAYER_SPAWN, PROPS, PROP_SPECS, isWalkable, solidTerrainRects, zoneAt } from '../map/valleyMapData';
 import { fitWorldCamera, renderValley } from '../map/valleyRenderer';
+import { safeAreaTop } from '../ui';
 import { getStartups } from './BootScene';
 import type { HudData } from './HudScene';
 
@@ -20,6 +23,11 @@ const ZOOM_OUT_MS = 400;
 const DIM_ALPHA = 0.58;
 /** Where the speakers stand during a conversation, as a share of the screen width. */
 const SPEAKERS_SCREEN_X = 0.22;
+/** On narrow screens the panel leaves them this share of the height instead, at the top. */
+const STACKED_STAGE_HEIGHT = 0.32;
+const STACKED_SPEAKERS_Y = 0.17;
+/** Room to keep above and below them there, in screen pixels. */
+const STACKED_MARGIN = 10;
 
 type Phase = 'EXPLORING' | 'ZOOMING_IN' | 'CONVERSING' | 'ZOOMING_OUT';
 
@@ -201,12 +209,30 @@ export class WorldScene extends Phaser.Scene {
     return { x: hold(x, width / zoom / 2, WORLD_WIDTH), y: hold(y, height / zoom / 2, WORLD_HEIGHT), zoom };
   }
 
-  /** Speakers on the left, clear of the panel. May look past the map's edge, mostly behind the panel. */
+  /**
+   * Speakers on the left, clear of the panel, or at the top if the panel is
+   * below. May look past the map's edge, mostly behind the panel.
+   */
   private conversationView(): CameraView {
     // Big windows raise the explore zoom; keep the same step between the two.
     const zoom = this.exploreZoom * (CONVERSATION_ZOOM / EXPLORE_ZOOM);
+    const { width } = this.cameras.main;
+    if (width < STACKED_BELOW) return this.stackedView(zoom);
     const { x, y } = this.speakersCentre();
-    return { x: x + ((0.5 - SPEAKERS_SCREEN_X) * this.cameras.main.width) / zoom, y, zoom };
+    return { x: x + ((0.5 - SPEAKERS_SCREEN_X) * width) / zoom, y, zoom };
+  }
+
+  /** Zooms in less if the speakers would not fit between the top of the screen and the panel. */
+  private stackedView(maxZoom: number): CameraView {
+    const { height } = this.cameras.main;
+    const { x, y } = this.speakersCentre();
+    const top = safeAreaTop() + STACKED_MARGIN;
+    const bottom = height * STACKED_STAGE_HEIGHT - STACKED_MARGIN;
+    const tall = Math.abs(this.player.y - (this.talkingTo ?? this.player).y) + CHAR_HEIGHT;
+    const zoom = Phaser.Math.Clamp((bottom - top) / tall, 1, maxZoom);
+    const half = (tall * zoom) / 2;
+    const screenY = Math.max(height * STACKED_SPEAKERS_Y, top + half);
+    return { x, y: y + (height / 2 - screenY) / zoom, zoom };
   }
 
   private speakersCentre(): Point {
@@ -239,7 +265,8 @@ export class WorldScene extends Phaser.Scene {
     this.input.on(
       Phaser.Input.Events.POINTER_DOWN,
       (pointer: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
-        if (!this.isExploring() || !pointer.leftButtonDown()) return;
+        // Fingers have no buttons to check.
+        if (!this.isExploring() || !(pointer.wasTouch || pointer.leftButtonDown())) return;
         const founder = over.map((target) => target.getData('founder') as FounderNpc | undefined).find(Boolean);
         if (founder) this.walkToFounder(founder);
         else this.walkToPoint(this.cameras.main.getWorldPoint(pointer.x, pointer.y));
