@@ -1,4 +1,5 @@
 import { gameEvents } from '../game/events';
+import { isTouchDevice } from '../game/ui';
 import type { ChatMessage, StartupProfile, StartupStage } from '../types/startup';
 
 export type ChatStatus = 'live' | 'offline';
@@ -21,6 +22,9 @@ const STAGE_CLASSES: Record<StartupStage, string> = {
   'Series B': 'stage-series-b',
 };
 
+/** Browser toolbars cover less of the page than this, on-screen keyboards more. In pixels. */
+const MIN_KEYBOARD_HEIGHT = 120;
+
 /** Used until setMessageHandler is called. */
 const fallbackReply: MessageHandler = async (startup) => startup.offlineFallback;
 
@@ -35,9 +39,12 @@ function el<K extends keyof HTMLElementTagNameMap>(
   return element;
 }
 
-/** Right-hand panel with the startup's info card and the chat with its founder. */
+/** Panel with the startup's info card and the chat with its founder: on the right, or at the bottom of narrow screens. */
 export class ConversationOverlay {
   private readonly panel = el('section', 'conversation');
+  private readonly card = el('article', 'pixel-card info-card');
+  /** Shown on narrow screens only, where the rest of the card starts out hidden. */
+  private readonly detailsToggle = el('button', 'pixel-button info-toggle', 'Details');
   private readonly companyName = el('h2', 'info-name');
   private readonly stage = el('span', 'stage-pill');
   private readonly pitch = el('p', 'info-pitch');
@@ -64,12 +71,14 @@ export class ConversationOverlay {
   /** The key that started the conversation may still be held down, repeating into the input. */
   private ignoreRepeats = false;
 
-  constructor(root: HTMLElement, private handler: MessageHandler = fallbackReply) {
+  constructor(private readonly root: HTMLElement, private handler: MessageHandler = fallbackReply) {
     this.build();
     this.setStatus('offline');
     root.append(this.panel);
     gameEvents.on('conversation:open', ({ startup }) => this.open(startup));
     window.addEventListener('keydown', this.onKeyDown);
+    window.visualViewport?.addEventListener('resize', this.fitKeyboard);
+    window.visualViewport?.addEventListener('scroll', this.fitKeyboard);
   }
 
   setMessageHandler(handler: MessageHandler): void {
@@ -84,8 +93,7 @@ export class ConversationOverlay {
   private build(): void {
     const fact = (label: string, value: HTMLElement, className = ''): HTMLElement =>
       el('div', className, el('dt', '', label), value);
-    const card = el('article', 'pixel-card info-card',
-      el('header', 'info-header', this.companyName, this.stage),
+    const details = el('div', 'info-details',
       this.pitch,
       el('dl', 'info-facts',
         fact('Industry', this.industry),
@@ -94,9 +102,17 @@ export class ConversationOverlay {
         fact('Problem they solve', this.problem, 'info-problem'),
       ),
     );
+    details.id = 'info-details';
+    this.detailsToggle.type = 'button';
+    this.detailsToggle.setAttribute('aria-controls', details.id);
+    this.detailsToggle.addEventListener('click', () => {
+      this.setDetailsOpen(this.card.classList.contains('is-collapsed'));
+    });
+    this.card.append(el('header', 'info-header', this.companyName, this.stage, this.detailsToggle), details);
 
-    const back = el('button', 'pixel-button', 'Back to World');
+    const back = el('button', 'pixel-button', 'Back', el('span', 'wide-only', ' to World'));
     back.type = 'button';
+    back.setAttribute('aria-label', 'Back to World');
     back.title = 'Esc';
     back.addEventListener('click', () => this.close());
 
@@ -111,6 +127,8 @@ export class ConversationOverlay {
     this.input.type = 'text';
     this.input.autocomplete = 'off';
     this.input.maxLength = 500;
+    // Typing needs the room, most of all next to an on-screen keyboard.
+    this.input.addEventListener('focus', () => this.setDetailsOpen(false));
     this.send.type = 'submit';
     const form = el('form', 'chat-form', this.input, this.send);
     form.addEventListener('submit', (event) => {
@@ -129,8 +147,9 @@ export class ConversationOverlay {
       form,
     );
     this.panel.setAttribute('role', 'dialog');
+    this.panel.tabIndex = -1;
     this.panel.hidden = true;
-    this.panel.append(card, chat);
+    this.panel.append(this.card, chat);
   }
 
   /** Always starts over with the greeting; nothing is kept between visits. */
@@ -162,12 +181,15 @@ export class ConversationOverlay {
       return chip;
     }));
     this.setWaiting(false);
+    this.setDetailsOpen(false);
     this.log.replaceChildren();
+    this.chips.scrollLeft = 0;
 
     this.panel.hidden = false;
     this.panel.scrollTop = 0;
     this.addMessage('assistant', startup.greeting);
-    this.input.focus({ preventScroll: true });
+    // Focusing the input would bring up the on-screen keyboard before anything has been read.
+    (isTouchDevice() ? this.panel : this.input).focus({ preventScroll: true });
   }
 
   private close(): void {
@@ -181,6 +203,29 @@ export class ConversationOverlay {
     this.panel.hidden = true;
     gameEvents.emit('conversation:close', { startupId: startup.id });
   }
+
+  /** Makes a difference on narrow screens only; the stylesheet shows everything on others. */
+  private setDetailsOpen(open: boolean): void {
+    this.card.classList.toggle('is-collapsed', !open);
+    this.detailsToggle.setAttribute('aria-expanded', String(open));
+  }
+
+  /** On-screen keyboards cover the page without resizing it, so the panel has to move out of the way itself. */
+  private readonly fitKeyboard = (): void => {
+    const viewport = window.visualViewport;
+    if (!viewport) return;
+    const pageHeight = this.root.clientHeight;
+    const open = document.activeElement === this.input
+      // Zooming in makes the visible part smaller too.
+      && pageHeight - viewport.height * viewport.scale > MIN_KEYBOARD_HEIGHT;
+    this.panel.classList.toggle('keyboard-open', open);
+    if (!open) return;
+    const covered = Math.max(0, pageHeight - viewport.offsetTop - viewport.height);
+    this.panel.style.setProperty('--visible-top', `${viewport.offsetTop}px`);
+    this.panel.style.setProperty('--covered-bottom', `${covered}px`);
+    this.log.scrollTop = this.log.scrollHeight;
+    this.input.scrollIntoView({ block: 'nearest' });
+  };
 
   private readonly onKeyDown = (event: KeyboardEvent): void => {
     if (!this.startup) return;
@@ -202,7 +247,7 @@ export class ConversationOverlay {
     if (!startup || this.waiting) return;
     this.addMessage('user', question);
     this.setWaiting(true);
-    this.input.focus({ preventScroll: true });
+    if (!isTouchDevice()) this.input.focus({ preventScroll: true });
     const pending = new AbortController();
     this.pending = pending;
     let reply: string;

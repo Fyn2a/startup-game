@@ -1,16 +1,19 @@
 import Phaser from 'phaser';
 import type { Facing, StartupProfile } from '../../types/startup';
 import { P } from '../art/palette';
-import { CHAR_HEIGHT, founderTexture, idleAnim } from '../art/spriteGenerator';
+import { CHAR_HEIGHT, CHAR_WIDTH, founderTexture, idleAnim } from '../art/spriteGenerator';
 import { CHECK_BADGE_KEY } from '../art/uiGenerator';
 import { DEPTH, TILE_SIZE } from '../constants';
 import type { Tile } from '../map/pathfinder';
-import { drawPanel, textStyle } from '../ui';
+import { drawPanel, isTouchDevice, textStyle } from '../ui';
 import { facingAlong } from './Player';
 
 /** How close the player must be to start talking, in world pixels. */
 const TALK_RADIUS = 30;
 const PROMPT = 'Press E or Click to talk';
+const TOUCH_PROMPT = 'Tap to talk';
+/** Fingers are less precise than a mouse: how far around the sprite a tap still counts, in world pixels. */
+const TOUCH_MARGIN = 6;
 const BADGE_SCALE = 2;
 
 export class FounderNpc extends Phaser.GameObjects.Sprite {
@@ -27,7 +30,13 @@ export class FounderNpc extends Phaser.GameObjects.Sprite {
     super(scene, centreX, groundLine - 4, founderTexture(founder.spriteVariant));
     this.tile = { x: founder.tileX, y: founder.tileY };
     scene.add.existing(this);
-    this.setOrigin(0.5, 1).setDepth(DEPTH.ySort + this.y).setInteractive({ useHandCursor: true });
+    const touch = isTouchDevice();
+    const margin = touch ? TOUCH_MARGIN : 0;
+    this.setOrigin(0.5, 1).setDepth(DEPTH.ySort + this.y).setInteractive({
+      hitArea: new Phaser.Geom.Rectangle(-margin, -margin, CHAR_WIDTH + margin * 2, CHAR_HEIGHT + margin * 2),
+      hitAreaCallback: Phaser.Geom.Rectangle.Contains,
+      useHandCursor: true,
+    });
     this.lookAhead();
     // Kept inside the tile, which the pathfinder treats as blocked.
     solids.add(scene.add.zone(centreX, groundLine - 6, 12, 10));
@@ -43,7 +52,7 @@ export class FounderNpc extends Phaser.GameObjects.Sprite {
       .fillRect(-width / 2, -height, width, height);
     this.badge = scene.add.image(width / 2, -height, CHECK_BADGE_KEY).setScale(BADGE_SCALE).setVisible(false);
 
-    const cue = scene.add.text(0, 0, PROMPT, textStyle(13)).setOrigin(0.5);
+    const cue = scene.add.text(0, 0, touch ? TOUCH_PROMPT : PROMPT, textStyle(13)).setOrigin(0.5);
     const cueBox = { w: Math.ceil(cue.width) + 18, h: Math.ceil(cue.height) + 10 };
     const cuePanel = scene.add.graphics();
     drawPanel(cuePanel, -cueBox.w / 2, -cueBox.h / 2, cueBox.w, cueBox.h, { fill: P.gold, shadow: 3 });

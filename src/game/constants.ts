@@ -9,6 +9,9 @@ export const WORLD_HEIGHT = WORLD_ROWS * TILE_SIZE;
 export const EXPLORE_ZOOM = 2.5;
 export const CONVERSATION_ZOOM = 4.5;
 
+/** Narrower screens stack the conversation: speakers on top, panel below. Matches the media queries in main.css. */
+export const STACKED_BELOW = 820;
+
 /**
  * Camera offset in world pixels. At 2.5x zoom every other art pixel's edge
  * falls exactly on a screen pixel's centre, and rounding error then picks a

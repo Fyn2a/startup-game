@@ -11,6 +11,13 @@ export const textStyle = (size: number, color: string = P.outline): Phaser.Types
   color,
 });
 
+/** Whether the main way to point is a finger, on phones and tablets. */
+export const isTouchDevice = (): boolean => window.matchMedia('(pointer: coarse)').matches;
+
+/** Height of a notch or status bar over the top of the page, in screen pixels. */
+export const safeAreaTop = (): number =>
+  parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--safe-top')) || 0;
+
 const toNumber = (hex: string): number => parseInt(hex.slice(1), 16);
 
 interface PanelStyle {
